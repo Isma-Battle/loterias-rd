@@ -417,6 +417,32 @@ class TestSelecciones(unittest.TestCase):
         self.assertTrue({"15", "70"} <= {x["numero"] for x in j["jugada"]})  # el 30 jala 85 15 70
 
 
+class TestRealDia(unittest.TestCase):
+    def test_sumas(self):
+        from loterias.reglas import real_dia
+        self.assertEqual(real_dia.numeros(("20", "30", "15")), ["50", "35"])     # el ejemplo
+        self.assertEqual([real_dia.equivalente(n) for n in ("51", "06", "49")], ["06", "51", "94"])
+        self.assertEqual(real_dia.numeros(("60", "50", "39")), ["10", "99"])     # 110 -> 10; 99 se queda
+        self.assertEqual(real_dia.numeros(("99", "99", "01")), ["18", "10"])     # 198 -> 18; 100 -> 10
+        self.assertEqual(real_dia.numeros(("01", "02", "02")), ["03"])           # iguales: uno solo
+
+    def test_web_dia_anterior_con_inverso(self):
+        import sqlite3
+        from loterias import db, web
+        con = sqlite3.connect(":memory:")
+        con.execute("CREATE TABLE sorteos (loteria TEXT, grupo TEXT, fecha TEXT, numeros TEXT)")
+        d = lambda i: date(2026, 1, i)  # noqa: E731
+        db.guardar(con, [Sorteo("Quiniela Real", "Loteria Real", d(9), ("20", "30", "15")),
+                         Sorteo("Quiniela Real", "Loteria Real", d(10), ("53", "11", "05"))])
+        r = web.real_dia(con, d(10))
+        self.assertEqual([(x["numero"], x["inverso"]) for x in r["numeros"]], [("50", "05"), ("35", "53")])
+        self.assertEqual(r["resultados"][0]["aciertos"], ["53", "05"])           # los dos al revés (00 y 80 son los equivalentes)
+        self.assertTrue(r["resultados"][0]["primera"])
+        self.assertEqual([x["numero"] for x in web.real_dia(con, d(11))["numeros"]], ["64", "58"])
+        self.assertEqual(web.real_dia(con, d(13))["numeros"], [])                # sin la Real anterior
+        self.assertEqual(web.compartir(con, "realdia", d(10))["filas"][0]["numeros"], ["50", "05", "35", "53", "80"])   # sin repetir: el equivalente de 50 es 05
+
+
 class TestMaster(unittest.TestCase):
     def test_libro(self):
         from loterias.reglas import master

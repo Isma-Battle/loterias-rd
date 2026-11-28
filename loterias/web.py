@@ -24,6 +24,7 @@ y pide los datos a estas rutas (todas devuelven JSON):
     GET  /api/vip?fecha=...              Público y VIP: las 7 parejas más fuertes en 1er premio de 11 loterías
                                          juntas; las 4 primeras son del Público y las otras 3 del VIP. Los
                                          que además abre el Libro oculto (1ros premios de 2 días) llevan fuego
+    GET  /api/realdia?fecha=...          Real Día: 1ra+2da y 1ra+3ra de la Quiniela Real del día anterior
     GET  /api/formula?fecha=...          La Fórmula (tabla fija): lo que jala el 1er premio de Gana Más del día anterior
     GET  /api/laboratorio?fecha=...      Laboratorio: los números en que más métodos coinciden, El Vigilante
                                          (busca máquinas sesgadas) y la tabla de la verdad de cada método
@@ -59,6 +60,7 @@ from .reglas import Contexto
 from .reglas import indicadas as libro
 from .reglas import master as libro_master
 from .reglas import formula as libro_formula
+from .reglas import real_dia as libro_realdia
 from .reglas import raya as libro_raya
 from .reglas import king as libro_king
 from .reglas import josefina as libro_josefina
@@ -935,6 +937,8 @@ def _numeros_de(nombre: str, r: dict) -> set[str]:
         return {n for l in r["loterias"] for x in l["numeros"] for n in par(x)}
     if nombre == "Público y VIP":
         return {n for x in r["publico"] + r["vip"] for n in par(x)}
+    if nombre == "Real Día":
+        return {n for c in r["numeros"] for n in (c["numero"], c["inverso"], c["equivalente"]) if n}
     if nombre == "La Fórmula":
         return {n for c in r["candidatos"] for n in (c["numero"], c["inverso"]) if n}
     return set()
@@ -986,7 +990,7 @@ MAX_NUMEROS = 8  # números por fila
 NOMBRE_METODO = {
     "oraculo": "El Oráculo", "indicadas": "Loterías indicadas", "fuertes": "Los 7 más fuertes",
     "master": "Master", "king": "Master King", "raya": "3 en raya", "josefina": "Josefina",
-    "vip": "Público y VIP", "laboratorio": "Laboratorio", "formula": "La Fórmula",
+    "vip": "Público y VIP", "laboratorio": "Laboratorio", "formula": "La Fórmula", "realdia": "Real Día",
 }
 
 
@@ -1072,6 +1076,12 @@ def compartir(con, metodo: str, fecha: date) -> dict | None:
             return None
         filas = [_fila("Consenso", [c["numero"] for c in r["consenso"]])]
         nota = f"Los números en que más coinciden {r['metodos']} métodos"
+    elif metodo == "realdia":
+        r = real_dia(con, fecha)
+        if not r:
+            return None
+        filas = [_fila("Real Día", [x for c in r["numeros"] for x in (c["numero"], c["inverso"], c["equivalente"])])]
+        nota = "Con su inverso y su equivalente"
     elif metodo == "formula":
         r = la_formula(con, fecha)
         if not r:
@@ -1096,6 +1106,7 @@ def laboratorio(con, fecha: date) -> dict | None:
         ("Master King", master_king, "king"), ("3 en raya", tres_en_raya, "raya"),
         ("Josefina", josefina, "josefina"), ("Público y VIP", publico_vip, "vip"),
         ("La Fórmula", la_formula, "formula"),
+        ("Real Día", real_dia, "realdia"),
     ]
     respuestas = {}
     for nombre, fn, enlace in metodos:
@@ -1269,6 +1280,85 @@ def la_formula(con, fecha: date) -> dict | None:
 
 _cache_formula: dict = {}
 
+# ------------------------------------------------------------------ Real Día
+
+# 1ra+2da y 1ra+3ra de la Quiniela Real de un día son los dos números (con su inverso) del siguiente
+ORIGEN_REALDIA = "Quiniela Real"
+LOTERIAS_REALDIA = [("Real", "Quiniela Real")]  # se cambian con 🎰 Loterías
+NOMBRES_REALDIA = [n for _, n in LOTERIAS_REALDIA]
+
+
+def _jugada_realdia(s: db.Sorteo | None) -> set[str]:
+    if not s:
+        return set()
+    return {x for n in libro_realdia.numeros(s.numeros) for x in (n, n[::-1], libro_realdia.equivalente(n))}
+
+
+def real_dia(con, fecha: date) -> dict | None:
+    todos = [s for s in db.cargar(con, hasta=fecha) if s.loteria in NOMBRES_REALDIA or s.loteria == ORIGEN_REALDIA]
+    if not todos:
+        return None
+    hoy = datetime.now(recolector.ZONA_RD).date()
+    real = {s.fecha: s for s in todos if s.loteria == ORIGEN_REALDIA}
+
+    # Cómo le fue: cada sorteo anterior con la suma de la Real de su día anterior
+    def medir(desde: date) -> dict:
+        a1 = a = j = n = 0
+        for s in todos:
+            if s.loteria in NOMBRES_REALDIA and desde <= s.fecha < fecha:
+                jugada = _jugada_realdia(real.get(s.fecha - timedelta(days=1)))
+                if jugada:
+                    a1 += s.numeros[0] in jugada
+                    a += len(jugada & set(s.numeros))
+                    j += len(jugada)
+                    n += 1
+        return {**_medir(a, j, motor.PROB_AZAR), "primera": _medir(a1, j, libro.PROB_PRIMERO), "sorteos": n}
+
+    ayer = real.get(fecha - timedelta(days=1))
+    numeros = [{"numero": n, "inverso": n[::-1] if n[::-1] != n else None, "equivalente": libro_realdia.equivalente(n)}
+               for n in (libro_realdia.numeros(ayer.numeros) if ayer else [])]
+    jugada = _jugada_realdia(ayer)
+    resultados = []
+    for _, b in LOTERIAS_REALDIA:
+        r = next((s for s in todos if s.loteria == b and s.fecha == fecha), None)
+        if r:
+            resultados.append({"nombre": b, "numeros": list(r.numeros),
+                               "aciertos": [x for x in r.numeros if x in jugada],
+                               "primera": r.numeros[0] in jugada})
+
+    # los últimos días, uno por uno
+    recientes = []
+    for i in range(1, 15):
+        d = fecha - timedelta(days=i)
+        base = real.get(d - timedelta(days=1))
+        sorteos = [s for s in todos if s.fecha == d and s.loteria in NOMBRES_REALDIA]
+        if base and sorteos:
+            j = _jugada_realdia(base)
+            recientes.append({"fecha": d.isoformat(), "suma": list(base.numeros), "numeros": libro_realdia.numeros(base.numeros),
+                              "equivalentes": [libro_realdia.equivalente(x) for x in libro_realdia.numeros(base.numeros)],
+                              "salio": [{"nombre": s.loteria, "numero": x, "premio": s.numeros.index(x) + 1}
+                                        for s in sorteos for x in dict.fromkeys(s.numeros) if x in j]})
+
+    primer_dia = todos[0].fecha
+    return {
+        "fecha": fecha.isoformat(),
+        "hoy": hoy.isoformat(),
+        "anterior": (fecha - timedelta(days=1)).isoformat() if fecha - timedelta(days=1) > primer_dia else None,
+        # cuando ya salió la Real de hoy se puede pasar a ver el número de mañana
+        "siguiente": (fecha + timedelta(days=1)).isoformat() if fecha < hoy or (fecha == hoy and hoy in real) else None,
+        "dia_origen": (fecha - timedelta(days=1)).isoformat(),
+        "origen": {"fecha": ayer.fecha.isoformat(), "numeros": list(ayer.numeros),
+                   "sumas": libro_realdia.sumas(ayer.numeros)} if ayer else None,
+        "numeros": numeros,
+        "loterias": [{"etiqueta": e, "nombre": x} for e, x in LOTERIAS_REALDIA],
+        "resultados": resultados,
+        "recientes": recientes,
+        "prueba": medir(fecha - timedelta(days=DIAS_PRUEBA)),
+        "historial": medir(primer_dia),
+        "dias_prueba": DIAS_PRUEBA,
+    }
+
+
 # ------------------------------------------------------------------- Master
 
 def _medir(aciertos: int, jugados: int, prob: float) -> dict:
@@ -1400,6 +1490,7 @@ _LISTAS = {
     "josefina": (LOTERIAS_JOSEFINA, [NOMBRES_JOSEFINA]),
     "vip": (LOTERIAS_VIP, [NOMBRES_VIP]),
     "formula": (LOTERIAS_FORMULA, [NOMBRES_FORMULA]),
+    "realdia": (LOTERIAS_REALDIA, [NOMBRES_REALDIA]),
 }
 # Estos miran todas las loterías; None = todas
 _LIBRES: dict[str, list[str] | None] = {"oraculo": None, "laboratorio": None}
@@ -1658,6 +1749,15 @@ def crear_servidor(ruta_db: Path, puerto: int, host: str = "127.0.0.1",
                     except ValueError:
                         fecha = datetime.now(recolector.ZONA_RD).date()
                     datos = laboratorio(con, fecha)
+                    if datos is None:
+                        return self._json({"error": "Todavía no hay datos"}, 404)
+                    return self._json(datos)
+                if url.path == "/api/realdia":
+                    try:
+                        fecha = date.fromisoformat(q.get("fecha", ""))
+                    except ValueError:
+                        fecha = datetime.now(recolector.ZONA_RD).date()
+                    datos = real_dia(con, fecha)
                     if datos is None:
                         return self._json({"error": "Todavía no hay datos"}, 404)
                     return self._json(datos)
