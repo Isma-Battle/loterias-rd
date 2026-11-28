@@ -174,31 +174,42 @@ class TestPublicoVip(unittest.TestCase):
 
 
 class TestFormula(unittest.TestCase):
-    def test_el_ejemplo(self):
-        from loterias.reglas.formula import formula
-        # 1·23·2  3·13·4  5·20·6
-        self.assertEqual(formula(("23", "13", "20")), ["12", "32", "31", "34", "52", "06"])
+    def test_tabla(self):
+        from loterias.reglas import formula
+        self.assertEqual(len(formula.FILAS), 16)
+        filas, jalan = formula.abrir("01")
+        self.assertEqual(filas, [["01", "06", "09"]])
+        self.assertEqual(jalan, ["06", "09"])                       # 06/60 y 09/90
+        self.assertEqual(formula.abrir("10")[0], filas)             # al revés también
+        self.assertEqual(formula.abrir("00"), ([], []))
 
-    def test_de_la_anguila_a_donde_sale_en_primera(self):
+    def test_orden(self):
+        from loterias.reglas import formula
+        # 97 está (como 79) en 67-79-86 y 89-79-87; nada se repite entre las dos fuera de él
+        self.assertEqual([x["numero"] for x in formula.ordenar("97")], ["67", "68", "89", "78"])
+        # 14 está en 04-14-85 y 12-13-14
+        self.assertEqual([x["numero"] for x in formula.ordenar("14")], ["04", "58", "12", "13"])
+
+    def test_web_gana_mas_del_dia_anterior(self):
         import sqlite3
         from loterias import db, web
         con = sqlite3.connect(":memory:")
         con.execute("CREATE TABLE sorteos (loteria TEXT, grupo TEXT, fecha TEXT, numeros TEXT)")
         d = lambda i: date(2026, 1, i)  # noqa: E731
-        # La Anguila de las 10 saca siempre 23-13-20 (fórmula: 12 32 31 34 52 06) y ese mismo día
-        # la Quiniela Real saca el 12 de 1ra; la Nacional nunca saca nada de la fórmula
-        datos = [Sorteo("Anguila 10:00 AM", "Anguila", d(i), ("23", "13", "20")) for i in range(1, 12)]
-        datos += [Sorteo("Quiniela Real", "Loteria Real", d(i), ("12", "77", "88")) for i in range(1, 12)]
-        datos += [Sorteo("Lotería Nacional", "Nacional", d(i), ("90", "91", "93")) for i in range(1, 12)]
-        datos += [Sorteo("Quiniela Leidsa", "Leidsa", d(i), ("12", "12", "12")) for i in range(1, 12)]
+        datos = [Sorteo("Gana Más", "Nacional", d(9), ("10", "50", "50")),      # 01 al revés: 06 y 09
+                 Sorteo("Gana Más", "Nacional", d(10), ("12", "50", "50")),     # el de hoy es para mañana
+                 Sorteo("Gana Más", "Nacional", d(11), ("00", "50", "50")),     # el 00 no está en la tabla
+                 Sorteo("Lotería Nacional", "Nacional", d(10), ("60", "31", "77")),
+                 Sorteo("La Primera Día", "La Primera", d(10), ("31", "90", "77"))]
         db.guardar(con, datos)
-        r = web.la_formula(con, d(11))
-        self.assertEqual(r["origen"]["numeros"], ["23", "13", "20"])
-        self.assertEqual([x["numero"] for x in r["origen"]["formula"]], ["12", "32", "31", "34", "52", "06"])
-        real = r["destinos"][0]
-        self.assertEqual((real["nombre"], real["elegida"], real["primera"]["aciertos"]), ("Quiniela Real", True, 10))
-        self.assertTrue(real["en_primera"])  # el día 11 también salió el 12 de 1ra
-        self.assertNotIn("Quiniela Leidsa", [x["nombre"] for x in r["destinos"]])  # no está entre las 10
+        r = web.la_formula(con, d(10))
+        self.assertEqual(sorted(c["numero"] for c in r["candidatos"]), ["06", "09"])
+        res = {x["nombre"]: x for x in r["resultados"]}
+        self.assertEqual(res["Lotería Nacional"]["aciertos"], ["60"])        # no el 31, que es del de hoy
+        self.assertEqual(res["La Primera Día"]["aciertos"], ["90"])
+        self.assertEqual(sorted(c["numero"] for c in web.la_formula(con, d(11))["candidatos"]), ["13", "14"])
+        self.assertEqual(web.la_formula(con, d(12))["candidatos"], [])       # 00: no se pone otra cosa
+        self.assertIsNone(web.la_formula(con, d(14))["origen"])              # sin Gana Más del día anterior
 
 
 class TestTresEnRaya(unittest.TestCase):

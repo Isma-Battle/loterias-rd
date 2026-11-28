@@ -569,6 +569,19 @@
   .lot-msg { margin: 0; text-align: center; }
   .lot-msg.error { color: var(--rubi); }
 
+  /* ------------------------------------------------- La Fórmula (tabla fija) */
+  .tf-origenes { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 22px; }
+  .tf-origen { display: grid; gap: 10px; align-content: start; padding: 14px; border-radius: 16px; border: 1px solid var(--borde); background: rgba(255,255,255,.03); }
+  .tf-origen .etiqueta { font: 600 11px var(--display); letter-spacing: .2em; color: var(--oro); text-transform: uppercase; }
+  .tf-origen .nota { margin: 0; }
+  .tf-filas, .tf-tablero { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tf-filas span, .tf-tablero span { font-weight: 600; font-variant-numeric: tabular-nums; padding: 6px 12px; border-radius: 999px;
+    border: 1px solid var(--borde); color: var(--tenue); background: rgba(255,255,255,.03); white-space: nowrap; }
+  .tf-filas span, .tf-tablero span.activa { color: var(--oro); border-color: var(--borde-fuerte); background: rgba(243,207,118,.1); }
+  .tf-fuertes { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+  .tf-fuertes .bola { min-width: 52px; height: 52px; font-size: 20px; }
+  .tf-fuertes .bola.chica { min-width: 34px; height: 34px; font-size: 14px; }
+
   footer { max-width: 1240px; margin: 0 auto; padding: 0 20px 40px; }
   footer p { font-size: 12.5px; color: var(--muy-tenue); text-align: center; line-height: 1.7; margin: 0; }
 
@@ -2167,7 +2180,6 @@ async function abrirCompartir(vista, fecha) {
         nombre: `acierto-${vip ? "vip" : "gratis"}-${a.acierto}-${a.loteria.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${d.fecha}`,
       });
     }
-    const texto = `${d.metodo} · ${fechaLarga(d.fecha)}`;
     const puedeCompartir = (files) => navigator.canShare && navigator.canShare({ files });
     const puedeCopiar = window.ClipboardItem && navigator.clipboard && navigator.clipboard.write;
     for (const p of piezas) {
@@ -2186,7 +2198,7 @@ async function abrirCompartir(vista, fecha) {
       if (puedeCompartir([p.archivo])) {
         const b = document.createElement("button");
         b.className = "btn-wa"; b.textContent = "Compartir por WhatsApp";
-        b.onclick = () => navigator.share({ files: [p.archivo], text: texto }).catch(() => {});
+        b.onclick = () => navigator.share({ files: [p.archivo] }).catch(() => {});
         botones.appendChild(b);
       }
       if (puedeCopiar) {
@@ -2211,7 +2223,7 @@ async function abrirCompartir(vista, fecha) {
     if (piezas.length > 1 && puedeCompartir(piezas.map((p) => p.archivo))) {
       const b = document.createElement("button");
       b.className = "btn-wa"; b.textContent = piezas.length === 2 ? "Compartir las dos juntas" : `Compartir las ${piezas.length} juntas`;
-      b.onclick = () => navigator.share({ files: piezas.map((p) => p.archivo), text: texto }).catch(() => {});
+      b.onclick = () => navigator.share({ files: piezas.map((p) => p.archivo) }).catch(() => {});
       todas.appendChild(b);
     }
     if (d.flyer && !(d.flyer.aciertos || []).length) {
@@ -2391,71 +2403,74 @@ const veces1ra = (m) => `${m.aciertos} en 1ra · azar ${m.esperado.toFixed(1)} (
 
 async function vistaFormula(fecha) {
   const d = await api(`/api/formula${fecha ? `?fecha=${encodeURIComponent(fecha)}` : ""}`);
-  const p = d.prueba, o = d.origen;
-  const nums = new Set(o.formula.map((x) => x.numero));
-  const sorteadas = d.destinos.filter((x) => x.elegida && x.resultado);
-  const pares = [0, 2, 4].filter((i) => o.formula[i]).map((i) =>
-    `<div>${esc(o.formula[i].texto)} → ${bolas([o.formula[i].numero, o.formula[i + 1].numero], "oro")}</div>`);
+  const o = d.origen, p = d.prueba;
+  const bolaPar = (c) => `<div class="vp-mini"><span class="bola oro">${esc(c.numero)}</span>${c.inverso
+    ? `<span class="bola chica">${esc(c.inverso)}</span>` : ""}</div>`;
+
   $("#vista").innerHTML = `
     <section class="heroe">
       <div>
-        <div class="eyebrow">✦ 1·23·2 → 12 32</div>
+        <div class="eyebrow">✦ Tabla fija · lo que jala el Gana Más</div>
         <h2>La Fórmula</h2>
-        <div class="sub">${esc(fechaLarga(d.fecha))} · 6 números de la ${esc(o.nombre)}, jugados ese mismo día en las
-          ${d.cuantos} loterías donde más han salido de 1er premio</div>
+        <div class="sub">${esc(fechaLarga(d.fecha))} · con el 1er premio del Gana Más del ${esc(fechaMini(d.dia_origen))} (al derecho o al revés)</div>
         <div class="nav-fecha">
           <button id="ant" ${d.anterior ? "" : "disabled"} title="Día anterior">‹ Anterior</button>
           <input type="date" id="fecha" value="${esc(d.fecha)}">
           <button id="sig" ${d.siguiente ? "" : "disabled"} title="Día siguiente">Siguiente ›</button>
           ${d.fecha !== d.hoy ? `<button id="hoy">Hoy</button>` : ""}
         </div>
-        <div class="cifras">
-          <div class="cifra"><b>${d.dias}</b><span>días con la ${esc(o.nombre)}</span></div>
-          <div class="cifra"><b>${sorteadas.filter((x) => x.en_primera).length}<small> / ${sorteadas.length}</small></b><span>1ra acertada hoy en las ★</span></div>
-          <div class="cifra oro"><b>${p.elegidas.primera.aciertos}<small> / ${p.elegidas.primera.esperado.toFixed(0)}</small></b><span>1ros premios en ${d.dias_prueba} días (vs azar)</span></div>
-          <div class="cifra"><b>${p.elegidas.primera.jugados ? p.elegidas.primera.vs_azar.toFixed(2) + "x" : "—"}</b><span>en 1ra vs azar</span></div>
-        </div>
+        <div class="tf-origenes"><div class="tf-origen">
+          ${o ? `<span class="etiqueta">Gana Más del día anterior · ${esc(fechaMini(o.fecha))}</span>
+            <div class="bolas">${o.numeros.map((n, i) => `<span class="bola ${i === 0 ? "primero" : "chica"}">${esc(n)}</span>`).join("")}</div>
+            ${o.filas.length ? `<div class="tf-filas">${o.filas.map((f) => `<span>${f.map(esc).join(" v ")}</span>`).join("")}</div>`
+              : `<p class="nota">El ${esc(o.numeros[0])} no está en la tabla: no abre nada.</p>`}`
+            : `<span class="etiqueta">Gana Más · ${esc(fechaMini(d.dia_origen))}</span><p class="nota">Todavía no está guardado. Toca Actualizar cuando haya salido.</p>`}
+        </div></div>
       </div>
-      ${o.numeros ? `<div class="vision">
-        <span class="etiqueta">${esc(o.nombre)} · ${esc(fechaMini(d.fecha))}</span>
-        <div class="grande">${bolas(o.numeros)}</div>
-        <span class="etiqueta">La fórmula</span>
-        <div class="jugadas-ind">${pares.join("")}</div>
-        <p class="nota">Jugar en ${d.destinos.filter((x) => x.elegida).map((x) => esc(x.nombre)).join(", ")}.</p>
-      </div>` : `<div class="vision"><span class="etiqueta">${esc(o.nombre)}</span>
-        <p class="nota">Todavía no está la ${esc(o.nombre)} del ${esc(fechaLarga(d.fecha))}.
-          Pulsa Actualizar cuando haya salido.</p></div>`}
+      <div class="vision">
+        <span class="etiqueta">La jugada</span>
+        ${d.candidatos.length ? `<div class="tf-fuertes">${d.candidatos.map(bolaPar).join("")}</div>
+          <p class="nota">Al derecho y al revés, de más a menos repetido en la tabla.</p>`
+          : `<p class="nota">No hay jugada: ${o ? `el ${esc(o.numeros[0])} no está en la tabla.` : `falta el Gana Más del ${esc(fechaMini(d.dia_origen))}.`}</p>`}
+      </div>
     </section>
 
-    <div class="panel">
-      <p class="nota"><b>La fórmula.</b> A cada premio de la ${esc(o.nombre)} se le pone una cifra delante y otra detrás, contando
-        1-2 para el 1ro, 3-4 para el 2do y 5-6 para el 3ro, y se parte en dos números. Si sale 23-13-20: 1·23·2, 3·13·4 y 5·20·6,
-        o sea 12 32 · 31 34 · 52 06.</p>
-      <p class="nota"><b>Dónde jugarlos.</b> Con todo lo guardado se miró, en cada lotería, cuántas veces el 1er premio de ese día
-        fue uno de los números de la fórmula, comparado con el azar (cada número tiene 1 %). Se juegan en las ${d.cuantos} mejores (★).</p>
-    </div>
+    ${d.candidatos.length ? `<h3 class="titulo">Cuál tiene más fuerza <small>según la tabla</small></h3>
+    <div class="vp-cards">${d.candidatos.map((c, i) => `<article class="vp-card publico">
+        <div class="vp-cab"><span class="romano-vp">${ROMANOS[i]}</span></div>
+        <div class="vp-bolas"><span class="bola oro">${esc(c.numero)}</span>${c.inverso ? `<span class="bola inv">${esc(c.inverso)}</span>` : ""}</div>
+        <div class="vp-datos" style="grid-template-columns: repeat(2, minmax(0, 1fr))">
+          <div><b>${c.en_abiertas}</b><span>${c.en_abiertas === 1 ? "fila abierta" : "filas abiertas"}</span></div>
+          <div><b>${c.en_tabla}</b><span>${c.en_tabla === 1 ? "vez" : "veces"} en la tabla</span></div>
+        </div>
+      </article>`).join("")}</div>` : ""}
 
-    <h3 class="titulo">Dónde salen en 1ra <small>de más a menos 1ros premios, con lo que había antes de hoy</small></h3>
-    <div class="panel"><div class="ranking">${d.destinos.map((x, i) => `<div class="puesto" style="grid-template-columns: 26px minmax(0, 1fr) auto${x.elegida ? "" : "; opacity: .55"}">
-      <span class="pos">${ROMANOS[i]}</span>
-      <span class="d"><a href="${enlaceLoteria(x.nombre)}">${esc(x.nombre)}</a>${x.elegida ? ` <span class="master">★ jugar aquí</span>` : ""}
-        <small> · ${veces1ra(x.primera)} · ${x.cualquiera.aciertos} en cualquier premio en ${x.sorteos} sorteos</small>
-        ${x.resultado ? `<div class="bolas">${x.resultado.map((n) => bolaChica(n, nums.has(n))).join("")}${x.en_primera ? ` <span class="master">✓ 1ra</span>` : ""}</div>` : ""}</span>
-      <span class="v">${x.primera.jugados ? x.primera.vs_azar.toFixed(2) + "x" : "—"}</span>
-    </div>`).join("")}</div></div>
+    ${d.resultados.length ? `<h3 class="titulo">Resultados del día <small>en verde, lo que acertó la tabla</small></h3>
+    <div class="vp-resultados">${d.resultados.map((r) => `<div class="vp-res${r.aciertos.length ? " gano" : ""}">
+        <a href="${enlaceLoteria(r.nombre)}">${esc(nombreCorto(r.nombre))}</a>
+        <div class="bolas">${r.numeros.map((n) => bolaChica(n, r.aciertos.includes(n))).join("")}</div>
+        ${r.primera ? `<small class="nota">✓ 1ra</small>` : ""}
+      </div>`).join("")}</div>` : ""}
+
+    <details class="panel vp-explica">
+      <summary>¿Cómo funciona?</summary>
+      <ul>
+        <li>Se toma el <b>1er premio del Gana Más del día anterior</b> y la jugada es para todo el día: con el del 30 de noviembre se juega el 1 de diciembre.</li>
+        <li>Las filas de la tabla donde está (al derecho o al revés) dan los demás números. <b>Solo se usa la tabla</b>: si el número
+          no está, no hay jugada.</li>
+        <li>Van primero los que más se repiten en las filas abiertas y en toda la tabla.</li>
+        <li>Loterías (se cambian con 🎰 Loterías): ${d.loterias.map((l) => esc(nombreCorto(l.nombre))).join(", ")}.</li>
+      </ul>
+    </details>
+
+    <h3 class="titulo">La tabla fija <small>cada fila son números que se jalan</small></h3>
+    <div class="panel"><div class="tf-tablero">${d.tabla.map((f) =>
+      `<span class="${o && o.filas.some((x) => x.join() === f.join()) ? "activa" : ""}">${f.map(esc).join(" v ")}</span>`).join("")}</div></div>
 
     <h3 class="titulo">¿Cómo le ha ido? <small>últimos ${d.dias_prueba} días, sin ver el futuro</small></h3>
     <div class="panel">
-      <div class="kpis">
-        <div class="kpi"><b>${p.elegidas.primera.aciertos}</b><span>veces que el 1er premio salió de la fórmula en las loterías ★ ·
-          el azar daría ${p.elegidas.primera.esperado.toFixed(0)} (${p.elegidas.primera.vs_azar.toFixed(2)}x, Z = ${p.elegidas.primera.z.toFixed(1)})</span></div>
-        <div class="kpi"><b>${p.todas.primera.aciertos}</b><span>jugando en las ${d.destinos.length} loterías, sin elegir ·
-          el azar daría ${p.todas.primera.esperado.toFixed(0)} (${p.todas.primera.vs_azar.toFixed(2)}x, Z = ${p.todas.primera.z.toFixed(1)})</span></div>
-        <div class="kpi"><b>${p.elegidas.cualquiera.aciertos}</b><span>aciertos en cualquier premio en las loterías ★ ·
-          el azar daría ${p.elegidas.cualquiera.esperado.toFixed(0)} (${p.elegidas.cualquiera.vs_azar.toFixed(2)}x)</span></div>
-      </div>
-      <p class="nota">Cada día las loterías ★ se eligieron solo con lo que había antes de ese día. Si las ★ no le ganan
-        a jugar en todas, elegir la lotería no está ayudando. Z entre −2 y +2 es suerte normal.</p>
+      <div class="vp-rinden">${resumenVip("La tabla fija", { ...p.cualquiera, primera: p.primera }, p.sorteos)}</div>
+      <p class="nota">Barra dorada: lo que pasó; barra gris: lo que daría el azar. Son solo ${d.dias_prueba} días: una racha puede ser suerte.</p>
     </div>`;
 
   $("#ant").onclick = () => ir(`formula/${d.anterior}`);

@@ -24,8 +24,7 @@ y pide los datos a estas rutas (todas devuelven JSON):
     GET  /api/vip?fecha=...              Público y VIP: las 7 parejas más fuertes en 1er premio de 11 loterías
                                          juntas; las 4 primeras son del Público y las otras 3 del VIP. Los
                                          que además abre el Libro oculto (1ros premios de 2 días) llevan fuego
-    GET  /api/formula?fecha=...          La Fórmula: 6 números de la Anguila de las 10 AM (1·23·2 -> 12 32) y en
-                                         qué loterías de ese día han salido más de 1er premio
+    GET  /api/formula?fecha=...          La Fórmula (tabla fija): lo que jala el 1er premio de Gana Más del día anterior
     GET  /api/laboratorio?fecha=...      Laboratorio: los números en que más métodos coinciden, El Vigilante
                                          (busca máquinas sesgadas) y la tabla de la verdad de cada método
     GET  /api/compartir?metodo=...&fecha=...  los números de un método en filas, para la imagen de WhatsApp
@@ -937,7 +936,7 @@ def _numeros_de(nombre: str, r: dict) -> set[str]:
     if nombre == "Público y VIP":
         return {n for x in r["publico"] + r["vip"] for n in par(x)}
     if nombre == "La Fórmula":
-        return {x["numero"] for x in r["origen"]["formula"]}
+        return {n for c in r["candidatos"] for n in (c["numero"], c["inverso"]) if n}
     return set()
 
 
@@ -1077,9 +1076,8 @@ def compartir(con, metodo: str, fecha: date) -> dict | None:
         r = la_formula(con, fecha)
         if not r:
             return None
-        filas = [_fila("Fórmula", [x["numero"] for x in r["origen"]["formula"]])]
-        elegidas = [d["nombre"] for d in r["destinos"] if d.get("elegida")]
-        nota = f"Juégalos en: {', '.join(elegidas)}" if elegidas else ""
+        filas = [_fila("Tabla fija", [n for c in r["candidatos"] for n in (c["numero"], c["inverso"]) if n])]
+        nota = "Al derecho y al revés"
     else:
         return None
     filas = [f for f in filas if f["numeros"]][:MAX_FILAS]
@@ -1158,7 +1156,7 @@ def laboratorio(con, fecha: date) -> dict | None:
             verdad.append(_verdad("Público", "1er premio", p["publico"]["primera"], enlace))
             verdad.append(_verdad("VIP", "1er premio", p["vip"]["primera"], enlace))
         elif nombre == "La Fórmula":
-            verdad.append(_verdad(nombre, "cualquier premio", p["elegidas"]["cualquiera"], enlace))
+            verdad.append(_verdad(nombre, "cualquier premio", p["cualquiera"], enlace))
         elif p and "z" in p:
             verdad.append(_verdad(nombre, "cualquier premio", p, enlace))
     verdad.append(_verdad("🔥 Fuego (Libro oculto)", "1er premio", _prueba_fuego(con, fecha), "vip"))
@@ -1196,34 +1194,19 @@ def _z_bonferroni(pruebas: int, alfa: float = 0.05) -> float:
 
 # --------------------------------------------------------------- La Fórmula
 
-# Los números salen de la Anguila de las 10 de la mañana y se juegan ese mismo día en estas
-ORIGEN_FORMULA = "Anguila 10:00 AM"
-LOTERIAS_FORMULA = [x for x in LOTERIAS_VIP if x[0] != "Leidsa"]  # La Fórmula sigue con sus 10
+# La tabla fija: el 1er premio de Gana Más abre sus filas y la jugada es para el día siguiente.
+# Si no está en la tabla, no hay jugada: no se usa nada más.
+ORIGEN_FORMULA = "Gana Más"
+LOTERIAS_FORMULA = [x for x in LOTERIAS_VIP if x[0] != "Leidsa"]  # se cambian con 🎰 Loterías
 NOMBRES_FORMULA = [n for _, n in LOTERIAS_FORMULA]
-DESTINOS_FORMULA = 3  # en cuántas loterías se recomienda jugarlos
 
 
-def _cruces(todos: list[db.Sorteo]) -> list[tuple]:
-    """Para cada sorteo de las loterías destino, los 6 números de la fórmula de la Anguila de
-    las 10 de ese mismo día: (fecha, destino, ¿1ra?, aciertos, jugados)."""
-    anguila = {s.fecha: set(libro_formula.formula(s.numeros)) for s in todos if s.loteria == ORIGEN_FORMULA}
-    return [(s.fecha, s.loteria, s.numeros[0] in f, len(f & set(s.numeros)), len(f))
-            for s in todos if s.loteria in NOMBRES_FORMULA and (f := anguila.get(s.fecha))]
+def _jugada(claves) -> set[str]:
+    return {x for k in claves for x in (k, k[::-1])}
 
 
-def _puntaje(c: list[int]) -> float:
-    """Aciertos en 1ra frente a lo que daría el azar, con +1 arriba y abajo para que pocos
-    sorteos no manden (un acierto en 1ra de 1 sorteo no vale más que 20 de 200)."""
-    return (c[0] + 1) / (c[2] * libro.PROB_PRIMERO + 1)
-
-
-def _acumular(cuenta: dict, x: tuple):
-    c = cuenta[x[1]]  # [aciertos en 1ra, aciertos, números jugados, sorteos]
-    c[0], c[1], c[2], c[3] = c[0] + x[2], c[1] + x[3], c[2] + x[4], c[3] + 1
-
-
-def _mejores(cuenta: dict) -> list[str]:
-    return sorted(NOMBRES_FORMULA, key=lambda b: -_puntaje(cuenta[b]))[:DESTINOS_FORMULA]
+def _jugada_de(s: db.Sorteo | None) -> set[str]:
+    return _jugada(libro_formula.abrir(s.numeros[0])[1]) if s else set()
 
 
 def la_formula(con, fecha: date) -> dict | None:
@@ -1231,71 +1214,54 @@ def la_formula(con, fecha: date) -> dict | None:
     if not todos:
         return None
     hoy = datetime.now(recolector.ZONA_RD).date()
-    desde = fecha - timedelta(days=365 * AÑOS_FUERTES)
-    cruces = [x for x in _cruces(todos) if x[0] >= desde]
-    etiquetas = dict((n, e) for e, n in LOTERIAS_FORMULA)
+    gana = {s.fecha: s for s in todos if s.loteria == ORIGEN_FORMULA}
 
+    # Cómo le fue: cada sorteo de los DIAS_PRUEBA días anteriores con el Gana Más de su día anterior
     clave = (fecha, len(todos))
     if clave not in _cache_formula:
-        # Cómo le fue: cada día de los DIAS_PRUEBA anteriores se eligieron las loterías solo con
-        # lo que había antes de ese día, y se miró si su 1er premio era de la fórmula
-        cuenta: dict = defaultdict(lambda: [0, 0, 0, 0])
-        prueba = {"elegidas": [0, 0, 0, 0], "todas": [0, 0, 0, 0]}
-        por_dia: dict[date, list[tuple]] = defaultdict(list)
-        for x in cruces:
-            if x[0] < fecha:
-                por_dia[x[0]].append(x)
-        for dia in sorted(por_dia):
-            if dia >= fecha - timedelta(days=DIAS_PRUEBA):
-                elegidas = _mejores(cuenta)
-                for x in por_dia[dia]:
-                    for parte in ["todas"] + (["elegidas"] if x[1] in elegidas else []):
-                        c = prueba[parte]
-                        c[0], c[1], c[2], c[3] = c[0] + x[2], c[1] + x[3], c[2] + x[4], c[3] + 1
-            for x in por_dia[dia]:
-                _acumular(cuenta, x)
+        a1 = a = j = n = 0
+        for s in todos:
+            if s.loteria in NOMBRES_FORMULA and fecha - timedelta(days=DIAS_PRUEBA) <= s.fecha < fecha:
+                jugada = _jugada_de(gana.get(s.fecha - timedelta(days=1)))
+                if jugada:
+                    a1 += s.numeros[0] in jugada
+                    a += len(jugada & set(s.numeros))
+                    j += len(jugada)
+                    n += 1
         _cache_formula.clear()
-        _cache_formula[clave] = {
-            parte: {"sorteos": s, "primera": _medir(a1, j, libro.PROB_PRIMERO),
-                    "cualquiera": _medir(a, j, motor.PROB_AZAR)}
-            for parte, (a1, a, j, s) in prueba.items()}
+        _cache_formula[clave] = {"sorteos": n, "primera": _medir(a1, j, libro.PROB_PRIMERO),
+                                 "cualquiera": _medir(a, j, motor.PROB_AZAR)}
 
-    # Lo que pasó hasta el día anterior a `fecha`, para elegir las loterías de hoy
-    cuenta = defaultdict(lambda: [0, 0, 0, 0])
-    for x in cruces:
-        if x[0] < fecha:
-            _acumular(cuenta, x)
-    elegidas = _mejores(cuenta)
+    vigente = gana.get(fecha - timedelta(days=1))  # solo el Gana Más del día anterior
+    filas = libro_formula.abrir(vigente.numeros[0])[0] if vigente else []
+    candidatos = [{**c, "inverso": c["numero"][::-1] if c["numero"][::-1] != c["numero"] else None}
+                  for c in (libro_formula.ordenar(vigente.numeros[0]) if vigente else [])]
 
-    anguila = next((s for s in todos if s.loteria == ORIGEN_FORMULA and s.fecha == fecha), None)
-    nums = libro_formula.formula(anguila.numeros) if anguila else []
-    reales = {s.loteria: s for s in todos if s.fecha == fecha}
-    destinos = []
-    for b in sorted(NOMBRES_FORMULA, key=lambda b: -_puntaje(cuenta[b])):
-        c = cuenta[b]
-        real = reales.get(b)
-        destinos.append({"etiqueta": etiquetas[b], "nombre": b, "sorteos": c[3],
-                         "primera": _medir(c[0], c[2], libro.PROB_PRIMERO),
-                         "cualquiera": _medir(c[1], c[2], motor.PROB_AZAR),
-                         "elegida": b in elegidas,
-                         "resultado": list(real.numeros) if real and nums else None,
-                         "en_primera": real.numeros[0] in nums if real and nums else None,
-                         "aciertos": len(set(nums) & set(real.numeros)) if real and nums else None})
+    resultados = []
+    for _, b in LOTERIAS_FORMULA:
+        real = next((s for s in todos if s.loteria == b and s.fecha == fecha), None)
+        if not real:
+            continue
+        jugada = _jugada_de(vigente)
+        resultados.append({"nombre": b, "numeros": list(real.numeros),
+                           "aciertos": [x for x in real.numeros if x in jugada],
+                           "primera": real.numeros[0] in jugada})
 
     primer_dia = todos[0].fecha
     return {
         "fecha": fecha.isoformat(),
         "hoy": hoy.isoformat(),
         "anterior": (fecha - timedelta(days=1)).isoformat() if fecha - timedelta(days=1) > primer_dia else None,
-        "siguiente": (fecha + timedelta(days=1)).isoformat() if fecha < hoy else None,
-        "desde": max(desde, primer_dia).isoformat(),
-        "cuantos": DESTINOS_FORMULA,
-        "origen": {"nombre": ORIGEN_FORMULA, "numeros": list(anguila.numeros) if anguila else None,
-                   "formula": [{"numero": n, "de": anguila.numeros[i // 2],
-                                "texto": f"{i // 2 * 2 + 1}{anguila.numeros[i // 2]}{i // 2 * 2 + 2}"}
-                               for i, n in enumerate(nums)]},
-        "destinos": destinos,
-        "dias": len({x[0] for x in cruces if x[0] < fecha}),
+        # cuando ya salió el Gana Más de hoy se puede pasar a ver la jugada de mañana
+        "siguiente": (fecha + timedelta(days=1)).isoformat() if fecha < hoy or (fecha == hoy and hoy in gana) else None,
+        "nombre_origen": ORIGEN_FORMULA,
+        "dia_origen": (fecha - timedelta(days=1)).isoformat(),
+        "origen": {"fecha": vigente.fecha.isoformat(), "numeros": list(vigente.numeros), "filas": filas}
+        if vigente else None,
+        "candidatos": candidatos,
+        "loterias": [{"etiqueta": e, "nombre": n} for e, n in LOTERIAS_FORMULA],
+        "resultados": resultados,
+        "tabla": libro_formula.FILAS,
         "prueba": _cache_formula[clave],
         "dias_prueba": DIAS_PRUEBA,
     }

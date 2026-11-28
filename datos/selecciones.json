@@ -27,10 +27,17 @@
     "Quiniela Leidsa",
     "Nueva Yol Real"
   ],
+  "formula": [
+    "Lotería Nacional",
+    "Primera Noche",
+    "New York Noche",
+    "Quiniela Leidsa"
+  ],
   "laboratorio": [
     "Quiniela Leidsa",
     "Quiniela Loteka Noche",
     "Primera Noche",
     "New York Noche"
-  ]
+  ],
+  "_actualizado": "2026-11-28T17:50:04-04:00"
 }
