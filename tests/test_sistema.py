@@ -440,6 +440,10 @@ class TestRealDia(unittest.TestCase):
         self.assertTrue(r["resultados"][0]["primera"])
         self.assertEqual([x["numero"] for x in web.real_dia(con, d(11))["numeros"]], ["64", "58"])
         self.assertEqual(web.real_dia(con, d(13))["numeros"], [])                # sin la Real anterior
+        fila = r["recientes"][0]                                                  # predicción y resultado juntos
+        self.assertEqual((fila["fecha"], fila["numeros"]), ("2026-01-10", ["50", "35"]))
+        self.assertEqual(fila["resultados"][0]["numeros"], ["53", "11", "05"])
+        self.assertEqual(web.real_dia(con, d(11))["recientes"][0]["resultados"], [])  # aún sin salir
         self.assertEqual(web.compartir(con, "realdia", d(10))["filas"][0]["numeros"], ["50", "05", "35", "53", "80"])   # sin repetir: el equivalente de 50 es 05
 
 

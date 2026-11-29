@@ -589,6 +589,11 @@
   .rd-hoy .bola { min-width: 66px; height: 66px; font-size: 26px; }
   .bola.rd-equiv { background: radial-gradient(circle at 32% 26%, #d9ceff, #8b6cff 45%, #3f2d94); color: #fff; }
   .rd-verde { color: #b9a6ff; }
+  .rd-tabla { overflow-x: auto; }
+  .rd-tabla td { padding: 8px 10px 8px 4px; }
+  .rd-cab td { border-top: 0; font: 600 11px var(--display); letter-spacing: .18em; text-transform: uppercase; color: var(--oro); }
+  .rd-tabla tr.gano { background: rgba(56, 226, 160, .06); }
+  .rd-nums { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
   .rd-hoy .bola.chica { min-width: 40px; height: 40px; font-size: 16px; }
 
   footer { max-width: 1240px; margin: 0 auto; padding: 0 20px 40px; }
@@ -2454,13 +2459,22 @@ async function vistaRealDia(fecha) {
         ${r.primera ? `<small class="nota">✓ 1ra</small>` : ""}
       </div>`).join("")}</div>` : ""}
 
-    <h3 class="titulo">Últimos días <small>los números que tocaban cada día y si salieron</small></h3>
-    <div class="panel"><table>${d.recientes.map((r) => `<tr>
-        <td class="fecha">${esc(fechaMini(r.fecha))}</td>
-        <td><span class="nota">${r.suma.slice(0, 3).map(esc).join(" ")} →</span> ${r.numeros.map((n) => bolaChica(n)).join(" ")} <span class="nota">equiv.</span> ${r.equivalentes.map((n) => `<span class="bola chica rd-equiv">${esc(n)}</span>`).join(" ")}</td>
-        <td>${r.salio.length ? r.salio.map((s) => `<span class="sello acierto">✓ ${esc(s.numero)} de ${ORDINAL[s.premio]} en ${esc(nombreCorto(s.nombre))}</span>`).join(" ")
-          : `<span class="nota">no salió</span>`}</td>
-      </tr>`).join("") || `<tr><td class="nota">Sin datos.</td></tr>`}</table></div>
+    <h3 class="titulo">Predicción y resultado <small>en cada fila, lo que se jugó y lo que salió ese mismo día</small></h3>
+    <div class="panel rd-tabla"><table>
+      <tr class="rd-cab"><td>Día</td><td>Predicción</td><td>Resultado de ese día</td></tr>
+      ${d.recientes.map((r) => {
+        const salio = r.resultados.some((x) => x.aciertos.length);
+        return `<tr class="${salio ? "gano" : ""}">
+          <td class="fecha">${esc(fechaMini(r.fecha))}</td>
+          <td><div class="rd-nums">${[...new Set(r.numeros.flatMap((n) => [n, [...n].reverse().join("")]))].map((n) => bolaChica(n)).join("")}${r.equivalentes.map((n) =>
+            `<span class="bola chica rd-equiv" title="Equivalente">${esc(n)}</span>`).join("")}</div></td>
+          <td>${r.resultados.length ? r.resultados.map((x) => `<div class="rd-nums">${d.loterias.length > 1 ? `<span class="nota">${esc(nombreCorto(x.nombre))}</span>` : ""}
+              ${x.numeros.map((n) => bolaChica(n, x.aciertos.includes(n))).join("")}
+              ${x.aciertos.length ? `<span class="sello acierto">✓ ${x.aciertos.map((n) => `${esc(n)} de ${ORDINAL[x.numeros.indexOf(n) + 1]}`).join(", ")}</span>` : ""}</div>`).join("")
+            : `<span class="nota">Todavía no ha salido</span>`}</td>
+        </tr>`;
+      }).join("") || `<tr><td class="nota">Sin datos.</td></tr>`}
+    </table></div>
 
     <h3 class="titulo">¿Cómo le ha ido? <small>sin ver el futuro</small></h3>
     <div class="panel">

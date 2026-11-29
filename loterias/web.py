@@ -1326,18 +1326,19 @@ def real_dia(con, fecha: date) -> dict | None:
                                "aciertos": [x for x in r.numeros if x in jugada],
                                "primera": r.numeros[0] in jugada})
 
-    # los últimos días, uno por uno
+    # día por día: la predicción de ese día junto a lo que salió ese mismo día
     recientes = []
-    for i in range(1, 15):
+    for i in range(0, 15):
         d = fecha - timedelta(days=i)
         base = real.get(d - timedelta(days=1))
         sorteos = [s for s in todos if s.fecha == d and s.loteria in NOMBRES_REALDIA]
-        if base and sorteos:
+        if base and (sorteos or i == 0):
             j = _jugada_realdia(base)
-            recientes.append({"fecha": d.isoformat(), "suma": list(base.numeros), "numeros": libro_realdia.numeros(base.numeros),
-                              "equivalentes": [libro_realdia.equivalente(x) for x in libro_realdia.numeros(base.numeros)],
-                              "salio": [{"nombre": s.loteria, "numero": x, "premio": s.numeros.index(x) + 1}
-                                        for s in sorteos for x in dict.fromkeys(s.numeros) if x in j]})
+            nums = libro_realdia.numeros(base.numeros)
+            recientes.append({"fecha": d.isoformat(), "numeros": nums,
+                              "equivalentes": [libro_realdia.equivalente(x) for x in nums],
+                              "resultados": [{"nombre": s.loteria, "numeros": list(s.numeros),
+                                              "aciertos": [x for x in s.numeros if x in j]} for s in sorteos]})
 
     primer_dia = todos[0].fecha
     return {
