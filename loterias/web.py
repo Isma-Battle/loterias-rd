@@ -24,7 +24,7 @@ y pide los datos a estas rutas (todas devuelven JSON):
     GET  /api/vip?fecha=...              Público y VIP: las 7 parejas más fuertes en 1er premio de 11 loterías
                                          juntas; las 4 primeras son del Público y las otras 3 del VIP. Los
                                          que además abre el Libro oculto (1ros premios de 2 días) llevan fuego
-    GET  /api/realdia?fecha=...          Real Día: 1ra+2da y 1ra+3ra de la Quiniela Real del día anterior
+    GET  /api/realdia?fecha=...          Real Día: 1ra+2da y 1ra+3ra de la Quiniela Real de ese mismo día
     GET  /api/formula?fecha=...          La Fórmula (tabla fija): lo que jala el 1er premio de Gana Más del día anterior
     GET  /api/laboratorio?fecha=...      Laboratorio: los números en que más métodos coinciden, El Vigilante
                                          (busca máquinas sesgadas) y la tabla de la verdad de cada método
@@ -1282,9 +1282,14 @@ _cache_formula: dict = {}
 
 # ------------------------------------------------------------------ Real Día
 
-# 1ra+2da y 1ra+3ra de la Quiniela Real de un día son los dos números (con su inverso) del siguiente
+# 1ra+2da y 1ra+3ra de la Quiniela Real son los dos números (con inverso y equivalente) de ese mismo día,
+# para los sorteos que salen después de ella
 ORIGEN_REALDIA = "Quiniela Real"
-LOTERIAS_REALDIA = [("Real", "Quiniela Real")]  # se cambian con 🎰 Loterías
+LOTERIAS_REALDIA = [  # los principales que salen después de la Real; se cambian con 🎰 Loterías
+    ("Gana Más", "Gana Más"), ("Nueva York", "New York Tarde"), ("Suerte", "La Suerte 18:00"),
+    ("Loteka", "Quiniela Loteka Noche"), ("Primera", "Primera Noche"), ("Real Noche", "Lotería Real Noche"),
+    ("Leidsa", "Quiniela Leidsa"), ("Nacional", "Lotería Nacional"), ("Nueva York", "New York Noche"),
+]
 NOMBRES_REALDIA = [n for _, n in LOTERIAS_REALDIA]
 
 
@@ -1300,13 +1305,14 @@ def real_dia(con, fecha: date) -> dict | None:
         return None
     hoy = datetime.now(recolector.ZONA_RD).date()
     real = {s.fecha: s for s in todos if s.loteria == ORIGEN_REALDIA}
+    destinos = [n for n in NOMBRES_REALDIA if libro_realdia.despues_de_la_real(n)]
 
-    # Cómo le fue: cada sorteo anterior con la suma de la Real de su día anterior
+    # Cómo le fue: cada sorteo de después de la Real, con la suma de la Real de ese mismo día
     def medir(desde: date) -> dict:
         a1 = a = j = n = 0
         for s in todos:
-            if s.loteria in NOMBRES_REALDIA and desde <= s.fecha < fecha:
-                jugada = _jugada_realdia(real.get(s.fecha - timedelta(days=1)))
+            if s.loteria in destinos and desde <= s.fecha < fecha:
+                jugada = _jugada_realdia(real.get(s.fecha))
                 if jugada:
                     a1 += s.numeros[0] in jugada
                     a += len(jugada & set(s.numeros))
@@ -1314,45 +1320,39 @@ def real_dia(con, fecha: date) -> dict | None:
                     n += 1
         return {**_medir(a, j, motor.PROB_AZAR), "primera": _medir(a1, j, libro.PROB_PRIMERO), "sorteos": n}
 
-    ayer = real.get(fecha - timedelta(days=1))
+    def del_dia(d: date) -> list[dict]:
+        """Lo que salió el día `d` en los sorteos de después de la Real, marcando lo que acertó."""
+        jugada = _jugada_realdia(real.get(d))
+        salidos = {s.loteria: s for s in todos if s.fecha == d and s.loteria in destinos}
+        return [{"nombre": n, "numeros": list(salidos[n].numeros),
+                 "aciertos": [x for x in salidos[n].numeros if x in jugada],
+                 "primera": salidos[n].numeros[0] in jugada} for n in destinos if n in salidos]
+
+    origen = real.get(fecha)
     numeros = [{"numero": n, "inverso": n[::-1] if n[::-1] != n else None, "equivalente": libro_realdia.equivalente(n)}
-               for n in (libro_realdia.numeros(ayer.numeros) if ayer else [])]
-    jugada = _jugada_realdia(ayer)
-    resultados = []
-    for _, b in LOTERIAS_REALDIA:
-        r = next((s for s in todos if s.loteria == b and s.fecha == fecha), None)
-        if r:
-            resultados.append({"nombre": b, "numeros": list(r.numeros),
-                               "aciertos": [x for x in r.numeros if x in jugada],
-                               "primera": r.numeros[0] in jugada})
+               for n in (libro_realdia.numeros(origen.numeros) if origen else [])]
 
     # día por día: la predicción de ese día junto a lo que salió ese mismo día
     recientes = []
     for i in range(0, 15):
         d = fecha - timedelta(days=i)
-        base = real.get(d - timedelta(days=1))
-        sorteos = [s for s in todos if s.fecha == d and s.loteria in NOMBRES_REALDIA]
-        if base and (sorteos or i == 0):
-            j = _jugada_realdia(base)
-            nums = libro_realdia.numeros(base.numeros)
+        if d in real:
+            nums = libro_realdia.numeros(real[d].numeros)
             recientes.append({"fecha": d.isoformat(), "numeros": nums,
                               "equivalentes": [libro_realdia.equivalente(x) for x in nums],
-                              "resultados": [{"nombre": s.loteria, "numeros": list(s.numeros),
-                                              "aciertos": [x for x in s.numeros if x in j]} for s in sorteos]})
+                              "resultados": del_dia(d)})
 
     primer_dia = todos[0].fecha
     return {
         "fecha": fecha.isoformat(),
         "hoy": hoy.isoformat(),
         "anterior": (fecha - timedelta(days=1)).isoformat() if fecha - timedelta(days=1) > primer_dia else None,
-        # cuando ya salió la Real de hoy se puede pasar a ver el número de mañana
-        "siguiente": (fecha + timedelta(days=1)).isoformat() if fecha < hoy or (fecha == hoy and hoy in real) else None,
-        "dia_origen": (fecha - timedelta(days=1)).isoformat(),
-        "origen": {"fecha": ayer.fecha.isoformat(), "numeros": list(ayer.numeros),
-                   "sumas": libro_realdia.sumas(ayer.numeros)} if ayer else None,
+        "siguiente": (fecha + timedelta(days=1)).isoformat() if fecha < hoy else None,
+        "origen": {"fecha": origen.fecha.isoformat(), "numeros": list(origen.numeros),
+                   "sumas": libro_realdia.sumas(origen.numeros)} if origen else None,
         "numeros": numeros,
-        "loterias": [{"etiqueta": e, "nombre": x} for e, x in LOTERIAS_REALDIA],
-        "resultados": resultados,
+        "loterias": [{"etiqueta": e, "nombre": x} for e, x in LOTERIAS_REALDIA if x in destinos],
+        "resultados": del_dia(fecha) if origen else [],
         "recientes": recientes,
         "prueba": medir(fecha - timedelta(days=DIAS_PRUEBA)),
         "historial": medir(primer_dia),

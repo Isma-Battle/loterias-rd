@@ -594,6 +594,9 @@
   .rd-cab td { border-top: 0; font: 600 11px var(--display); letter-spacing: .18em; text-transform: uppercase; color: var(--oro); }
   .rd-tabla tr.gano { background: rgba(56, 226, 160, .06); }
   .rd-nums { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .rd-res { margin: 3px 0; }
+  .rd-res .rd-lot { min-width: 112px; margin: 0; }
+  .rd-tabla td { vertical-align: top; }
   .rd-hoy .bola.chica { min-width: 40px; height: 40px; font-size: 16px; }
 
   footer { max-width: 1240px; margin: 0 auto; padding: 0 20px 40px; }
@@ -2424,7 +2427,7 @@ async function vistaRealDia(fecha) {
       <div>
         <div class="eyebrow">✦ 20 + 30 = 50 · 20 + 15 = 35</div>
         <h2>Real Día</h2>
-        <div class="sub">${esc(fechaLarga(d.fecha))} · las sumas de la Quiniela Real del ${esc(fechaMini(d.dia_origen))}</div>
+        <div class="sub">${esc(fechaLarga(d.fecha))} · las sumas de la Quiniela Real de este día, para jugar en los sorteos de después</div>
         <div class="nav-fecha">
           <button id="ant" ${d.anterior ? "" : "disabled"} title="Día anterior">‹ Anterior</button>
           <input type="date" id="fecha" value="${esc(d.fecha)}">
@@ -2432,22 +2435,22 @@ async function vistaRealDia(fecha) {
           ${d.fecha !== d.hoy ? `<button id="hoy">Hoy</button>` : ""}
         </div>
         <div class="tf-origenes"><div class="tf-origen">
-          <span class="etiqueta">Quiniela Real · ${esc(fechaMini(d.dia_origen))}</span>
+          <span class="etiqueta">Quiniela Real · ${esc(fechaMini(d.fecha))}</span>
           ${o ? `<div class="bolas">${o.numeros.slice(0, 3).map((n, i) => `<span class="bola ${i === 0 ? "primero" : ""}">${esc(n)}</span>`).join("")}</div>
             ${o.sumas.map((x, i) => `<div class="rd-suma"><span class="nota">${i === 0 ? "1ra + 2da" : "1ra + 3ra"}</span>
               <span class="bola">${esc(x.a)}</span><b>+</b><span class="bola">${esc(x.b)}</span><b>=</b><span class="bola oro">${x.total}</span>
               ${x.total > 99 ? `<b>→</b><span class="bola oro">${esc(x.numero)}</span>` : ""}</div>`).join("")}
             ${o.sumas.some((x) => x.total > 99) ? `<p class="nota">Cuando pasa de 99 se quita la cifra del medio.</p>` : ""}`
-            : `<p class="nota">Todavía no está guardada. Toca Actualizar cuando haya salido.</p>`}
+            : `<p class="nota">Todavía no está guardada (sale a las 12:55). Toca Actualizar cuando haya salido.</p>`}
         </div></div>
       </div>
       <div class="vision">
-        <span class="etiqueta">Los números de hoy</span>
+        <span class="etiqueta">Los números ${d.fecha === d.hoy ? "de hoy" : "del día"}</span>
         ${d.numeros.length ? `<div class="tf-fuertes rd-hoy">${d.numeros.map((c) => `<div class="vp-mini"><span class="bola oro">${esc(c.numero)}</span>${c.inverso
             ? `<span class="bola chica">${esc(c.inverso)}</span>` : ""}<span class="bola chica rd-equiv" title="Equivalente">${esc(c.equivalente)}</span></div>`).join("")}</div>
           <p class="nota">La bola grande es la suma; la oscura, su inverso; la <b class="rd-verde">violeta</b>, su equivalente.</p>
           <p class="nota">Equivalencia: 0=5 · 1=6 · 2=7 · 3=8 · 4=9</p>`
-          : `<p class="nota">Falta la Quiniela Real del ${esc(fechaMini(d.dia_origen))}.</p>`}
+          : `<p class="nota">Falta la Quiniela Real del ${esc(fechaMini(d.fecha))}.</p>`}
         <p class="nota">Jugar en ${d.loterias.map((l) => esc(l.nombre)).join(", ")}.</p>
       </div>
     </section>
@@ -2468,7 +2471,7 @@ async function vistaRealDia(fecha) {
           <td class="fecha">${esc(fechaMini(r.fecha))}</td>
           <td><div class="rd-nums">${[...new Set(r.numeros.flatMap((n) => [n, [...n].reverse().join("")]))].map((n) => bolaChica(n)).join("")}${r.equivalentes.map((n) =>
             `<span class="bola chica rd-equiv" title="Equivalente">${esc(n)}</span>`).join("")}</div></td>
-          <td>${r.resultados.length ? r.resultados.map((x) => `<div class="rd-nums">${d.loterias.length > 1 ? `<span class="nota">${esc(nombreCorto(x.nombre))}</span>` : ""}
+          <td>${r.resultados.length ? r.resultados.map((x) => `<div class="rd-nums rd-res">${d.loterias.length > 1 ? `<span class="nota rd-lot">${esc(nombreCorto(x.nombre))}</span>` : ""}
               ${x.numeros.map((n) => bolaChica(n, x.aciertos.includes(n))).join("")}
               ${x.aciertos.length ? `<span class="sello acierto">✓ ${x.aciertos.map((n) => `${esc(n)} de ${ORDINAL[x.numeros.indexOf(n) + 1]}`).join(", ")}</span>` : ""}</div>`).join("")
             : `<span class="nota">Todavía no ha salido</span>`}</td>

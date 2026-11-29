@@ -426,25 +426,30 @@ class TestRealDia(unittest.TestCase):
         self.assertEqual(real_dia.numeros(("99", "99", "01")), ["18", "10"])     # 198 -> 18; 100 -> 10
         self.assertEqual(real_dia.numeros(("01", "02", "02")), ["03"])           # iguales: uno solo
 
-    def test_web_dia_anterior_con_inverso(self):
+    def test_web_mismo_dia(self):
         import sqlite3
         from loterias import db, web
+        from loterias.reglas import real_dia
+        self.assertFalse(real_dia.despues_de_la_real("Quiniela Real"))
+        self.assertFalse(real_dia.despues_de_la_real("La Suerte 12:30"))
+        self.assertTrue(real_dia.despues_de_la_real("Lotería Nacional"))
         con = sqlite3.connect(":memory:")
         con.execute("CREATE TABLE sorteos (loteria TEXT, grupo TEXT, fecha TEXT, numeros TEXT)")
         d = lambda i: date(2026, 1, i)  # noqa: E731
-        db.guardar(con, [Sorteo("Quiniela Real", "Loteria Real", d(9), ("20", "30", "15")),
-                         Sorteo("Quiniela Real", "Loteria Real", d(10), ("53", "11", "05"))])
+        db.guardar(con, [Sorteo("Quiniela Real", "Loteria Real", d(10), ("20", "30", "15")),
+                         Sorteo("Lotería Nacional", "Nacional", d(10), ("53", "11", "05")),
+                         Sorteo("Gana Más", "Nacional", d(10), ("99", "98", "97")),
+                         Sorteo("Lotería Nacional", "Nacional", d(11), ("50", "35", "11"))])
         r = web.real_dia(con, d(10))
         self.assertEqual([(x["numero"], x["inverso"]) for x in r["numeros"]], [("50", "05"), ("35", "53")])
-        self.assertEqual(r["resultados"][0]["aciertos"], ["53", "05"])           # los dos al revés (00 y 80 son los equivalentes)
-        self.assertTrue(r["resultados"][0]["primera"])
-        self.assertEqual([x["numero"] for x in web.real_dia(con, d(11))["numeros"]], ["64", "58"])
-        self.assertEqual(web.real_dia(con, d(13))["numeros"], [])                # sin la Real anterior
-        fila = r["recientes"][0]                                                  # predicción y resultado juntos
-        self.assertEqual((fila["fecha"], fila["numeros"]), ("2026-01-10", ["50", "35"]))
-        self.assertEqual(fila["resultados"][0]["numeros"], ["53", "11", "05"])
-        self.assertEqual(web.real_dia(con, d(11))["recientes"][0]["resultados"], [])  # aún sin salir
-        self.assertEqual(web.compartir(con, "realdia", d(10))["filas"][0]["numeros"], ["50", "05", "35", "53", "80"])   # sin repetir: el equivalente de 50 es 05
+        res = {x["nombre"]: x for x in r["resultados"]}
+        self.assertEqual(res["Lotería Nacional"]["aciertos"], ["53", "05"])       # el mismo día
+        self.assertTrue(res["Lotería Nacional"]["primera"])
+        self.assertEqual(res["Gana Más"]["aciertos"], [])
+        self.assertEqual(r["recientes"][0]["fecha"], "2026-01-10")
+        r = web.real_dia(con, d(11))                                              # sin la Real de ese día
+        self.assertEqual((r["numeros"], r["resultados"]), ([], []))
+        self.assertEqual(web.compartir(con, "realdia", d(10))["filas"][0]["numeros"], ["50", "05", "35", "53", "80"])
 
 
 class TestMaster(unittest.TestCase):
