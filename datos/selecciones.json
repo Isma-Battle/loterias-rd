@@ -23,9 +23,8 @@
     "La Suerte 12:30",
     "La Suerte 18:00",
     "Quiniela Real",
-    "Quiniela Loteka Noche",
     "Quiniela Leidsa",
-    "Nueva Yol Real"
+    "Lotería Real Noche"
   ],
   "formula": [
     "Lotería Nacional",
@@ -33,19 +32,11 @@
     "New York Noche",
     "Quiniela Leidsa"
   ],
-  "realdia": [
-    "Gana Más",
-    "Primera Noche",
-    "Lotería Real Noche",
-    "Lotería Nacional",
-    "Quiniela Real",
-    "La Primera Día"
-  ],
   "laboratorio": [
     "Quiniela Leidsa",
     "Quiniela Loteka Noche",
     "Primera Noche",
     "New York Noche"
   ],
-  "_actualizado": "2026-11-28T23:54:31-04:00"
+  "_actualizado": "2026-11-29T12:08:24-04:00"
 }
