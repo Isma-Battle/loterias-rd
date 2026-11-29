@@ -13,6 +13,20 @@
     "Quiniela Loteka Noche",
     "Nueva Yol Real"
   ],
+  "vip": [
+    "Lotería Nacional",
+    "Gana Más",
+    "La Primera Día",
+    "Primera Noche",
+    "New York Tarde",
+    "New York Noche",
+    "La Suerte 12:30",
+    "La Suerte 18:00",
+    "Quiniela Real",
+    "Quiniela Loteka Noche",
+    "Quiniela Leidsa",
+    "Nueva Yol Real"
+  ],
   "formula": [
     "Lotería Nacional",
     "Primera Noche",
@@ -20,10 +34,10 @@
     "Quiniela Leidsa"
   ],
   "laboratorio": [
-    "Lotería Nacional",
     "Quiniela Leidsa",
+    "Quiniela Loteka Noche",
     "Primera Noche",
     "New York Noche"
   ],
-  "_actualizado": "2026-11-28T20:11:31-04:00"
+  "_actualizado": "2026-11-28T21:05:00-04:00"
 }
