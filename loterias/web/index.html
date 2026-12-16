@@ -742,6 +742,23 @@ function sinDatos() {
 
 function ir(hash) { location.hash = hash; }
 
+// El selector de fecha: con el calendario cambia al momento; tecleando, Chrome avisa de un
+// cambio con cada cifra (al poner "1" en el día ya salta al día 1), así que se espera a Enter
+// o a salir del campo para no redibujar la página a mitad de escribir
+function elegirFecha(vista) {
+  const campo = $("#fecha");
+  if (!campo) return;
+  const inicial = campo.value;
+  let tecleando = false;
+  const valida = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && Number(v.slice(0, 4)) >= 2000;
+  const saltar = () => { if (valida(campo.value) && campo.value !== inicial) ir(`${vista}/${campo.value}`); };
+  campo.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); saltar(); } else tecleando = true;
+  });
+  campo.addEventListener("change", () => { if (!tecleando) saltar(); });
+  campo.addEventListener("blur", saltar);
+}
+
 async function mostrar() {
   const [vistaHash, ...resto] = location.hash.slice(1).split("/");
   const vista = ["indicadas", "fuertes", "master", "king", "raya", "josefina", "vip", "laboratorio", "formula", "realdia", "dia", "loteria"].includes(vistaHash) ? vistaHash : "oraculo";
@@ -965,7 +982,7 @@ async function vistaOraculo(fecha) {
 
   $("#ant").onclick = () => ir(`oraculo/${d.anterior}`);
   $("#sig").onclick = () => ir(`oraculo/${d.siguiente}`);
-  $("#fecha").onchange = (e) => e.target.value && ir(`oraculo/${e.target.value}`);
+  elegirFecha("oraculo");
   if ($("#hoy")) $("#hoy").onclick = () => ir("oraculo");
   pintarFiltros();
   pintarLista();
@@ -1156,7 +1173,7 @@ async function vistaIndicadas(fecha) {
 
   $("#ant").onclick = () => ir(`indicadas/${d.anterior}`);
   $("#sig").onclick = () => ir(`indicadas/${d.siguiente}`);
-  $("#fecha").onchange = (e) => e.target.value && ir(`indicadas/${e.target.value}`);
+  elegirFecha("indicadas");
   if ($("#hoy")) $("#hoy").onclick = () => ir("indicadas");
 }
 
@@ -1248,7 +1265,7 @@ async function vistaFuertes(fecha) {
 
   $("#ant").onclick = () => ir(`fuertes/${d.anterior}`);
   $("#sig").onclick = () => ir(`fuertes/${d.siguiente}`);
-  $("#fecha").onchange = (e) => e.target.value && ir(`fuertes/${e.target.value}`);
+  elegirFecha("fuertes");
   if ($("#hoy")) $("#hoy").onclick = () => ir("fuertes");
 }
 
@@ -1335,7 +1352,7 @@ async function vistaKing(fecha) {
 
   $("#ant").onclick = () => ir(`king/${d.anterior}`);
   $("#sig").onclick = () => ir(`king/${d.siguiente}`);
-  $("#fecha").onchange = (e) => e.target.value && ir(`king/${e.target.value}`);
+  elegirFecha("king");
   if ($("#hoy")) $("#hoy").onclick = () => ir("king");
 }
 
@@ -1421,7 +1438,7 @@ async function vistaRaya(fecha) {
 
   $("#ant").onclick = () => ir(`raya/${d.anterior}`);
   $("#sig").onclick = () => ir(`raya/${d.siguiente}`);
-  $("#fecha").onchange = (e) => e.target.value && ir(`raya/${e.target.value}`);
+  elegirFecha("raya");
   if ($("#hoy")) $("#hoy").onclick = () => ir("raya");
 }
 
@@ -1520,7 +1537,7 @@ async function vistaJosefina(fecha) {
 
   $("#ant").onclick = () => ir(`josefina/${d.anterior}`);
   $("#sig").onclick = () => ir(`josefina/${d.siguiente}`);
-  $("#fecha").onchange = (e) => e.target.value && ir(`josefina/${e.target.value}`);
+  elegirFecha("josefina");
   if ($("#hoy")) $("#hoy").onclick = () => ir("josefina");
 }
 
@@ -1722,7 +1739,7 @@ async function vistaVip(fecha) {
 
   $("#ant").onclick = () => ir(`vip/${d.anterior}`);
   $("#sig").onclick = () => ir(`vip/${d.siguiente}`);
-  $("#fecha").onchange = (e) => e.target.value && ir(`vip/${e.target.value}`);
+  elegirFecha("vip");
   if ($("#hoy")) $("#hoy").onclick = () => ir("vip");
   if ($("#vp-ver")) $("#vp-ver").onclick = (e) => {
     const abierto = $("#vp-dias").classList.toggle("todos");
@@ -2408,7 +2425,7 @@ async function vistaLaboratorio(fecha) {
 
   $("#ant").onclick = () => ir(`laboratorio/${d.anterior}`);
   $("#sig").onclick = () => ir(`laboratorio/${d.siguiente}`);
-  $("#fecha").onchange = (e) => e.target.value && ir(`laboratorio/${e.target.value}`);
+  elegirFecha("laboratorio");
   if ($("#hoy")) $("#hoy").onclick = () => ir("laboratorio");
   if ($("#lab-ver")) $("#lab-ver").onclick = (e) => {
     const abierto = $("#lab-vigs").classList.toggle("todos");
@@ -2487,7 +2504,7 @@ async function vistaRealDia(fecha) {
 
   $("#ant").onclick = () => ir(`realdia/${d.anterior}`);
   $("#sig").onclick = () => ir(`realdia/${d.siguiente}`);
-  $("#fecha").onchange = (e) => e.target.value && ir(`realdia/${e.target.value}`);
+  elegirFecha("realdia");
   if ($("#hoy")) $("#hoy").onclick = () => ir("realdia");
 }
 
@@ -2569,7 +2586,7 @@ async function vistaFormula(fecha) {
 
   $("#ant").onclick = () => ir(`formula/${d.anterior}`);
   $("#sig").onclick = () => ir(`formula/${d.siguiente}`);
-  $("#fecha").onchange = (e) => e.target.value && ir(`formula/${e.target.value}`);
+  elegirFecha("formula");
   if ($("#hoy")) $("#hoy").onclick = () => ir("formula");
 }
 
@@ -2658,7 +2675,7 @@ async function vistaMaster(fecha) {
 
   $("#ant").onclick = () => ir(`master/${d.anterior}`);
   $("#sig").onclick = () => ir(`master/${d.siguiente}`);
-  $("#fecha").onchange = (e) => e.target.value && ir(`master/${e.target.value}`);
+  elegirFecha("master");
   if ($("#hoy")) $("#hoy").onclick = () => ir("master");
 }
 
@@ -2693,7 +2710,7 @@ async function vistaDia(fecha) {
 
   $("#ant").onclick = () => ir(`dia/${d.anterior}`);
   $("#sig").onclick = () => ir(`dia/${d.siguiente}`);
-  $("#fecha").onchange = (e) => e.target.value && ir(`dia/${e.target.value}`);
+  elegirFecha("dia");
   const buscar = $("#buscar");
   buscar.oninput = () => { busqueda = buscar.value; vistaDia(d.fecha).then(() => {
     const b = $("#buscar"); b.focus(); b.setSelectionRange(b.value.length, b.value.length); }); };
