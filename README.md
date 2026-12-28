@@ -40,53 +40,45 @@ También puedes lanzarlos desde **Ejecutar y depurar** (Ctrl+Shift+D) en VS Code
 ¿Sin internet o quieres probar primero? `python main.py demo` crea datos al azar y luego
 `python main.py --demo probar`.
 
-## Alojamiento en un VPS Ubuntu con Caddy
+## Alojamiento en el VPS Ubuntu con Docker y Caddy
 
-La aplicación tiene una entrada WSGI en `loterias/wsgi.py`. Gunicorn ejecuta la aplicación y
-Caddy recibe el tráfico HTTPS y lo reenvía a Gunicorn. Las selecciones se guardan en
-`datos/selecciones.json`; el historial está en `datos/loterias.db`. Ambos archivos quedan en el
-disco del VPS. No se necesita Supabase.
+El VPS ya tiene Caddy en Docker, así que la aplicación se agrega como otro contenedor en la misma
+red, sin reemplazar el proxy ni detener los sitios existentes. Gunicorn sirve la aplicación.
+`datos/selecciones.json` y `datos/loterias.db` permanecen en el disco del VPS. No se necesita
+Supabase ni instalar un segundo Caddy.
 
-1. En el DNS de tu dominio, apunta un registro `A` al IPv4 del VPS. Asegúrate de que los puertos
-   `80` y `443` estén permitidos en el firewall del proveedor y del VPS.
-2. Conéctate por SSH al VPS y clona el proyecto en tu directorio personal:
+1. Conéctate por SSH y clona el proyecto:
 
    ```bash
-   git clone https://github.com/Isma-Battle/loterias-rd.git
-   cd loterias-rd
-   python3 -m venv .venv
-   .venv/bin/pip install -r requirements-vps.txt
+   git clone https://github.com/Isma-Battle/loterias-rd.git /opt/loterias-rd
+   cd /opt/loterias-rd
+   docker compose -f docker-compose.vps.yml up -d --build
    ```
 
-3. Instala Caddy siguiendo [sus instrucciones oficiales para Ubuntu](https://caddyserver.com/docs/install#debian-ubuntu-raspbian).
-4. Copia las plantillas y edítalas:
+2. El VPS ya usa un nombre `sslip.io` para sus otros sitios. Usa el mismo patrón para loterías:
+   `loterias.<IPv4-del-VPS-con-guiones>.sslip.io` (reemplaza los puntos de la IP por guiones).
+   Agrega el bloque de `deploy/Caddyfile.site.example` al final de `/opt/yeya/Caddyfile`;
+   **no reemplaces el Caddyfile existente**.
+3. Valida y recarga Caddy sin reiniciar los otros contenedores:
 
    ```bash
-   sudo cp deploy/loterias.service.example /etc/systemd/system/loterias.service
+   docker exec yeya-caddy-1 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+   docker exec yeya-caddy-1 caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+   ```
+
+4. Activa el actualizador horario:
+
+   ```bash
    sudo cp deploy/loterias-update.service.example /etc/systemd/system/loterias-update.service
    sudo cp deploy/loterias-update.timer.example /etc/systemd/system/loterias-update.timer
-   sudo cp deploy/Caddyfile.example /etc/caddy/Caddyfile
-   sudo nano /etc/systemd/system/loterias.service
-   sudo nano /etc/systemd/system/loterias-update.service
-   sudo nano /etc/caddy/Caddyfile
-   ```
-
-   En ambos archivos systemd, cambia `TU_USUARIO` por tu usuario Linux. En el Caddyfile, cambia
-   `TU_DOMINIO` por el dominio que apuntaste al VPS.
-5. Inicia los servicios:
-
-   ```bash
    sudo systemctl daemon-reload
-   sudo systemctl enable --now loterias
    sudo systemctl enable --now loterias-update.timer
-   sudo systemctl reload caddy
+   sudo systemctl start loterias-update.service
    ```
 
-   El timer ejecuta `python main.py actualizar` cada hora. Caddy obtiene y renueva HTTPS
-   automáticamente cuando el DNS y los puertos están bien configurados.
-6. Abre el dominio y comprueba que puedes cambiar una selección, reiniciar `loterias` y verla
-   todavía guardada. Comprueba también desde otro dispositivo. Mantén Render activo hasta pasar
-   esas pruebas; luego se puede retirar.
+   Caddy administra HTTPS para el nombre `sslip.io`; los resultados se actualizan cada hora.
+   Comprueba que las selecciones sobrevivan al reinicio del contenedor y aparezcan desde otro
+   dispositivo. Mantén Render hasta completar esas pruebas.
 
 ## Escribir tus reglas
 

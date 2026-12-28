@@ -5,8 +5,6 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-User=TU_USUARIO
-WorkingDirectory=/home/TU_USUARIO/loterias-rd
-Environment=PYTHONUNBUFFERED=1
+WorkingDirectory=/opt/loterias-rd
 Environment=TZ=America/Santo_Domingo
-ExecStart=/home/TU_USUARIO/loterias-rd/.venv/bin/python main.py actualizar
+ExecStart=/usr/bin/docker compose -f /opt/loterias-rd/docker-compose.vps.yml run --rm -e TZ=America/Santo_Domingo loterias-rd python main.py actualizar

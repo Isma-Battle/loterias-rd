@@ -1,0 +1,3 @@
+loterias.TU_IP_CON_GUIONES.sslip.io {
+    reverse_proxy loterias-rd:8000
+}
