@@ -796,8 +796,12 @@ function leerMemoria() {
 // La memoria es {actualizado, todas}: lo último que se supo del servidor y a qué hora se cambió
 function anotarMemoria(estado) {
   try {
-    if (estado && estado.actualizado) localStorage.setItem(MEMORIA_LOTERIAS, JSON.stringify({ actualizado: estado.actualizado, todas: estado.todas }));
-  } catch { /* sin almacenamiento: queda solo en el servidor */ }
+    if (!estado || !estado.actualizado || !estado.todas) return false;
+    localStorage.setItem(MEMORIA_LOTERIAS, JSON.stringify({ actualizado: estado.actualizado, todas: estado.todas }));
+    return true;
+  } catch {
+    return false;
+  }
 }
 async function recordarLoterias() {
   const m = leerMemoria();
@@ -807,7 +811,9 @@ async function recordarLoterias() {
     const r = await api("/api/selecciones", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ todas: m.todas, actualizado: m.actualizado }) });
     anotarMemoria(r);
-  } catch { /* si falla, se sigue con lo que tenga el servidor */ }
+  } catch (e) {
+    aviso(`No se pudieron recuperar las loterías guardadas en este navegador: ${e.message}`, true);
+  }
 }
 
 async function cargarResumen() {
@@ -1791,8 +1797,8 @@ async function abrirLoterias(vista) {
   const grupos = extra.length ? [...d.grupos, { grupo: "Sin datos recientes", loterias: extra.map((n) => ({ nombre: n })) }] : d.grupos;
   cuerpo.innerHTML = `
     <p class="nota lot-nota">Marca las loterías donde quieres que juegue este método. ⭐ = de siempre.
-      ${d.permanente ? "Se guarda en el servidor para todos tus dispositivos."
-        : "<br><b>⚠️ Falta poner GITHUB_TOKEN en Render:</b> el cambio se ve en todos tus dispositivos, pero si el servidor se reinicia lo olvida (y vuelve cuando abras la página en un dispositivo que lo recuerde)."}</p>
+      ${d.permanente ? "Se guarda en Supabase para todos tus dispositivos."
+        : "<br><b>⚠️ Falta configurar Supabase en Render:</b> el cambio se perderá al reiniciar el servidor y no estará disponible desde otros dispositivos."}</p>
     <input type="search" class="lot-buscar" placeholder="Buscar lotería…">
     <div class="lot-atajos">
       <button data-a="todas">Marcar todas</button><button data-a="ninguna">Ninguna</button>
@@ -1841,8 +1847,9 @@ async function abrirLoterias(vista) {
     msg.classList.remove("error"); msg.textContent = "Guardando…";
     try {
       const r = await api("/api/selecciones", { method: "POST", headers, body: JSON.stringify(datos) });
-      anotarMemoria(r);
-      if (r.aviso && r.aviso !== "falta GITHUB_TOKEN") alert(r.aviso);
+      if (!anotarMemoria(r))
+        alert("No se pudo guardar una copia de las selecciones en este navegador.");
+      if (r.aviso) alert(r.aviso);
       cerrar();
       mostrar();
     } catch (e) {

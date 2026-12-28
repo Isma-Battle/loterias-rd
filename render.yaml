@@ -10,6 +10,8 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.7"
-      # Para que las loterías cambiadas desde la página no se borren (se pone a mano en Render → Environment)
-      - key: GITHUB_TOKEN
+      # Configura estos valores en Render → Environment para guardar las selecciones en Supabase.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
         sync: false

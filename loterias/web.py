@@ -38,7 +38,6 @@ y pide los datos a estas rutas (todas devuelven JSON):
 
 from __future__ import annotations
 
-import base64
 import json
 import os
 import urllib.request
@@ -1472,7 +1471,7 @@ def _actualizar_cada(ruta_db: Path, segundos: int):
 # ---------------------------------------------------- loterías de cada método
 # Cada método juega en una lista de loterías que se puede cambiar desde la página. Las listas se
 # cambian "en su lugar" (lista[:] = ...), así todo lo que las usa ve el cambio. Lo elegido se guarda
-# en datos/selecciones.json; si un método no aparece ahí, usa su lista de siempre.
+# localmente en datos/selecciones.json y, en Render, se sincroniza con Supabase.
 
 RUTA_SELECCIONES = db.RUTA_DB.parent / "selecciones.json"
 LOTERIAS_KING = list(LOTERIAS_FUERTES)   # Master King tenía las mismas que Los 7 más fuertes
@@ -1568,38 +1567,68 @@ def guardar_selecciones(ruta: Path = RUTA_SELECCIONES, actualizado: str | None =
     ruta.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-# En la nube (Render) también se puede cambiar. Como Render borra los archivos en cada despliegue,
-# lo elegido se sube a GitHub (si está la variable GITHUB_TOKEN) para que quede.
-REPO_GITHUB = os.environ.get("GITHUB_REPO", "Isma-Battle/loterias-rd")
-RAMA_GITHUB = os.environ.get("GITHUB_RAMA", "main")
+def _supabase_configuracion() -> tuple[str, str]:
+    return (os.environ.get("SUPABASE_URL", "").rstrip("/"),
+            os.environ.get("SUPABASE_SECRET_KEY", ""))
 
 
-def subir_selecciones_github(ruta: Path = RUTA_SELECCIONES) -> str | None:
-    """Sube datos/selecciones.json al repositorio. Devuelve un error, o None si salió bien."""
-    token = os.environ.get("GITHUB_TOKEN")
-    if not token:
-        return "Falta GITHUB_TOKEN: el cambio vale hasta el próximo despliegue"
-    url = f"https://api.github.com/repos/{REPO_GITHUB}/contents/datos/selecciones.json"
-    cab = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
-           "User-Agent": "loterias-rd", "X-GitHub-Api-Version": "2022-11-28"}
+def supabase_configurado() -> bool:
+    url, key = _supabase_configuracion()
+    return bool(url and key)
+
+
+def guardar_selecciones_supabase() -> str | None:
+    """Guarda el estado en Supabase. Devuelve un aviso si la escritura falla."""
+    url, key = _supabase_configuracion()
+    if not url or not key:
+        return "Configura SUPABASE_URL y SUPABASE_SECRET_KEY en Render."
+    endpoint = f"{url}/rest/v1/loteria_estado?on_conflict=id"
+    cuerpo = json.dumps([{"id": 1, "data": estado_selecciones()}]).encode("utf-8")
+    pedido = urllib.request.Request(
+        endpoint, data=cuerpo, method="POST",
+        headers={
+            "apikey": key,
+            "Content-Type": "application/json",
+            "Prefer": "resolution=merge-duplicates,return=minimal",
+        },
+    )
     try:
-        sha = None
-        try:
-            with urllib.request.urlopen(urllib.request.Request(f"{url}?ref={RAMA_GITHUB}", headers=cab), timeout=20) as r:
-                sha = json.load(r).get("sha")
-        except urllib.error.HTTPError as e:
-            if e.code != 404:
-                raise
-        cuerpo = {"message": "Loterías elegidas (desde la página)", "branch": RAMA_GITHUB,
-                  "content": base64.b64encode(ruta.read_bytes()).decode()}
-        if sha:
-            cuerpo["sha"] = sha
-        pedido = urllib.request.Request(url, data=json.dumps(cuerpo).encode(), method="PUT",
-                                        headers={**cab, "Content-Type": "application/json"})
         with urllib.request.urlopen(pedido, timeout=20):
             return None
     except Exception as e:  # noqa: BLE001 - se informa en la página
-        return f"No se pudo guardar en GitHub ({e}); vale hasta el próximo despliegue"
+        return f"No se pudo guardar en Supabase ({e})."
+
+
+def cargar_selecciones_supabase(ruta: Path = RUTA_SELECCIONES) -> str | None:
+    """Restaura el estado compartido; si Supabase está vacío, sube el estado local inicial."""
+    url, key = _supabase_configuracion()
+    if not url or not key:
+        return "Configura SUPABASE_URL y SUPABASE_SECRET_KEY en Render."
+    endpoint = f"{url}/rest/v1/loteria_estado?id=eq.1&select=data"
+    pedido = urllib.request.Request(endpoint, headers={
+        "apikey": key,
+    })
+    try:
+        with urllib.request.urlopen(pedido, timeout=20) as respuesta:
+            filas = json.load(respuesta)
+        if not filas:
+            return guardar_selecciones_supabase()
+        datos = filas[0].get("data")
+        if not isinstance(datos, dict) or not isinstance(datos.get("todas"), dict):
+            return "El estado guardado en Supabase no tiene el formato esperado."
+        todas = datos["todas"]
+        if any(nombres is not None and not isinstance(nombres, list)
+               for nombres in todas.values()):
+            return "El estado guardado en Supabase contiene selecciones no válidas."
+        with _seleccion_lock:
+            for metodo in (*_LISTAS, *_LIBRES):
+                if metodo in todas:
+                    aplicar_seleccion(metodo, todas[metodo])
+            _actualizado["v"] = str(datos.get("actualizado") or "")
+            guardar_selecciones(ruta)
+        return None
+    except Exception as e:  # noqa: BLE001 - se informa en el registro del servidor
+        return f"No se pudo cargar el estado de Supabase ({e})."
 
 
 def loterias_disponibles(con, metodo: str) -> dict:
@@ -1625,6 +1654,10 @@ def loterias_disponibles(con, metodo: str) -> dict:
 def crear_servidor(ruta_db: Path, puerto: int, host: str = "127.0.0.1",
                    publico: bool = False) -> ThreadingHTTPServer:
     cargar_selecciones()
+    if publico and supabase_configurado():
+        aviso = cargar_selecciones_supabase()
+        if aviso:
+            print(aviso, file=sys.stderr, flush=True)
 
     class Manejador(BaseHTTPRequestHandler):
         def log_message(self, *args):  # sin ruido en la terminal
@@ -1732,9 +1765,9 @@ def crear_servidor(ruta_db: Path, puerto: int, host: str = "127.0.0.1",
                     metodo = q.get("metodo", "")
                     if metodo not in _LISTAS and metodo not in _LIBRES:
                         return self._json({"error": "Método desconocido"}, 404)
-                    # "permanente": en la nube, solo si puede guardar en GitHub (si no, se olvida al reiniciar)
+                    # En la nube el estado solo persiste si está configurado Supabase.
                     return self._json({**loterias_disponibles(con, metodo), "editable": True,
-                                       "permanente": not publico or bool(os.environ.get("GITHUB_TOKEN"))})
+                                       "permanente": not publico or supabase_configurado()})
                 if url.path == "/api/compartir":
                     try:
                         fecha = date.fromisoformat(q.get("fecha", ""))
@@ -1799,6 +1832,7 @@ def crear_servidor(ruta_db: Path, puerto: int, host: str = "127.0.0.1",
                     # reiniciarse); si el servidor tiene algo más nuevo (de otro dispositivo), gana el servidor.
                     if "todas" in datos:
                         cambios = 0
+                        sincronizar = False
                         ts = str(datos.get("actualizado") or "")
                         with _seleccion_lock:
                             if ts > _actualizado["v"]:
@@ -1811,10 +1845,10 @@ def crear_servidor(ruta_db: Path, puerto: int, host: str = "127.0.0.1",
                                         aplicar_seleccion(m, ns)
                                         cambios += 1
                                 guardar_selecciones(actualizado=ts)
+                                sincronizar = True
                             estado = estado_selecciones()
-                        if cambios and publico and os.environ.get("GITHUB_TOKEN"):
-                            subir_selecciones_github()
-                        return self._json({"ok": True, "cambios": cambios, **estado})
+                        aviso = guardar_selecciones_supabase() if publico and sincronizar else None
+                        return self._json({"ok": True, "cambios": cambios, "aviso": aviso, **estado})
                     metodo = datos["metodo"]
                     nombres = None if datos.get("restablecer") else [str(n) for n in datos["loterias"]]
                     if nombres is not None and not nombres:
@@ -1826,10 +1860,7 @@ def crear_servidor(ruta_db: Path, puerto: int, host: str = "127.0.0.1",
                         estado = estado_selecciones()
                 except (KeyError, ValueError, TypeError) as e:
                     return self._json({"error": f"Datos no válidos: {e}"}, 400)
-                # en la nube se intenta guardar en GitHub; si no hay token, el navegador lo recuerda igual
-                aviso = None
-                if publico:
-                    aviso = subir_selecciones_github() if os.environ.get("GITHUB_TOKEN") else "falta GITHUB_TOKEN"
+                aviso = guardar_selecciones_supabase() if publico else None
                 return self._json({"ok": True, "elegidas": seleccion(metodo), "aviso": aviso, **estado})
             if urlparse(self.path).path != "/api/actualizar":
                 return self._json({"error": "No encontrado"}, 404)

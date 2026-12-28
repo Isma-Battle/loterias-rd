@@ -409,6 +409,55 @@ class TestSelecciones(unittest.TestCase):
             web.aplicar_seleccion("oraculo", None)
         self.assertEqual(web.NOMBRES_VIP, antes)
 
+    def test_supabase_guarda_y_restablece_selecciones(self):
+        import json
+        import os
+        import tempfile
+        from unittest.mock import patch
+        from loterias import web
+
+        class Respuesta:
+            def __init__(self, contenido=b""):
+                self.contenido = contenido
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return self.contenido
+
+        timestamp_anterior = web._actualizado["v"]
+        seleccion_anterior = list(web.NOMBRES_VIP)
+        estado_guardado = {}
+
+        def responder(pedido, timeout):
+            if pedido.get_method() == "POST":
+                estado_guardado["fila"] = json.loads(pedido.data)[0]
+                return Respuesta()
+            return Respuesta(json.dumps([estado_guardado["fila"]]).encode("utf-8"))
+
+        try:
+            web.aplicar_seleccion("vip", ["Gana Más", "Anguila 10:00 AM"])
+            with tempfile.TemporaryDirectory() as temporal:
+                ruta = Path(temporal) / "selecciones.json"
+                web.guardar_selecciones(ruta, actualizado="2026-12-28T14:00:00-04:00")
+                with patch.dict(os.environ, {
+                    "SUPABASE_URL": "https://ejemplo.supabase.co",
+                    "SUPABASE_SECRET_KEY": "clave-de-prueba",
+                }), patch("loterias.web.urllib.request.urlopen", side_effect=responder):
+                    self.assertIsNone(web.guardar_selecciones_supabase())
+                    web.aplicar_seleccion("vip", None)
+                    self.assertIsNone(web.cargar_selecciones_supabase(ruta))
+                self.assertEqual(web.NOMBRES_VIP, ["Gana Más", "Anguila 10:00 AM"])
+                self.assertEqual(json.loads(ruta.read_text(encoding="utf-8"))["_actualizado"],
+                                 "2026-12-28T14:00:00-04:00")
+        finally:
+            web.aplicar_seleccion("vip", seleccion_anterior)
+            web._actualizado["v"] = timestamp_anterior
+
     def test_josefina_con_loteria_nueva(self):
         from loterias.reglas import josefina
         d = lambda i: date(2026, 1, i)  # noqa: E731
