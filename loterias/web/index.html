@@ -1797,8 +1797,8 @@ async function abrirLoterias(vista) {
   const grupos = extra.length ? [...d.grupos, { grupo: "Sin datos recientes", loterias: extra.map((n) => ({ nombre: n })) }] : d.grupos;
   cuerpo.innerHTML = `
     <p class="nota lot-nota">Marca las loterías donde quieres que juegue este método. ⭐ = de siempre.
-      ${d.permanente ? "Se guarda en Supabase para todos tus dispositivos."
-        : "<br><b>⚠️ Falta configurar Supabase en Render:</b> el cambio se perderá al reiniciar el servidor y no estará disponible desde otros dispositivos."}</p>
+      ${d.permanente ? "Se guarda en el servidor para todos tus dispositivos."
+        : "<br><b>⚠️ El servidor no tiene almacenamiento persistente:</b> el cambio podría perderse al reiniciar y no estará disponible desde otros dispositivos."}</p>
     <input type="search" class="lot-buscar" placeholder="Buscar lotería…">
     <div class="lot-atajos">
       <button data-a="todas">Marcar todas</button><button data-a="ninguna">Ninguna</button>

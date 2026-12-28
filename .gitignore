@@ -1,5 +1,6 @@
 .venv/
 __pycache__/
 *.pyc
-# La base real se sube (la usa la nube); la de prueba no
+# La base real se comparte; la de prueba y las selecciones locales no
 datos/demo.db
+datos/selecciones.json

@@ -1471,7 +1471,7 @@ def _actualizar_cada(ruta_db: Path, segundos: int):
 # ---------------------------------------------------- loterías de cada método
 # Cada método juega en una lista de loterías que se puede cambiar desde la página. Las listas se
 # cambian "en su lugar" (lista[:] = ...), así todo lo que las usa ve el cambio. Lo elegido se guarda
-# localmente en datos/selecciones.json y, en Render, se sincroniza con Supabase.
+# localmente en datos/selecciones.json; el modo WSGI usa ese mismo archivo persistente.
 
 RUTA_SELECCIONES = db.RUTA_DB.parent / "selecciones.json"
 LOTERIAS_KING = list(LOTERIAS_FUERTES)   # Master King tenía las mismas que Los 7 más fuertes
@@ -1496,7 +1496,7 @@ _LISTAS = {
 _LIBRES: dict[str, list[str] | None] = {"oraculo": None, "laboratorio": None}
 _POR_DEFECTO = {m: list(pares) for m, (pares, _) in _LISTAS.items()}
 _ETIQUETAS = {n: e for pares in _POR_DEFECTO.values() for e, n in pares}
-_seleccion_lock = threading.Lock()
+_seleccion_lock = threading.RLock()
 
 
 def seleccion(metodo: str) -> list[str] | None:
@@ -1546,10 +1546,13 @@ def cargar_selecciones(ruta: Path = RUTA_SELECCIONES):
         datos = json.loads(ruta.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return
-    _actualizado["v"] = str(datos.pop("_actualizado", ""))
-    for metodo, nombres in datos.items():
-        if metodo in _LISTAS or metodo in _LIBRES:
-            aplicar_seleccion(metodo, nombres)
+    with _seleccion_lock:
+        for metodo in (*_LISTAS, *_LIBRES):
+            aplicar_seleccion(metodo, None)
+        _actualizado["v"] = str(datos.pop("_actualizado", ""))
+        for metodo, nombres in datos.items():
+            if metodo in _LISTAS or metodo in _LIBRES:
+                aplicar_seleccion(metodo, nombres)
 
 
 def estado_selecciones() -> dict:
@@ -1564,7 +1567,10 @@ def guardar_selecciones(ruta: Path = RUTA_SELECCIONES, actualizado: str | None =
         _actualizado["v"] = actualizado
     datos = {m: v for m, v in estado_selecciones()["todas"].items() if v is not None}
     datos["_actualizado"] = _actualizado["v"]
-    ruta.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    temporal = ruta.with_name(f".{ruta.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    temporal.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporal.replace(ruta)
 
 
 def _supabase_configuracion() -> tuple[str, str]:
@@ -1651,11 +1657,12 @@ def loterias_disponibles(con, metodo: str) -> dict:
     }
 
 
-def crear_servidor(ruta_db: Path, puerto: int, host: str = "127.0.0.1",
-                   publico: bool = False) -> ThreadingHTTPServer:
-    cargar_selecciones()
-    if publico and supabase_configurado():
-        aviso = cargar_selecciones_supabase()
+def crear_manejador(ruta_db: Path, publico: bool = False, usar_supabase: bool = True,
+                    persistencia_archivo: bool = False,
+                    ruta_selecciones: Path = RUTA_SELECCIONES):
+    cargar_selecciones(ruta_selecciones)
+    if publico and usar_supabase and supabase_configurado():
+        aviso = cargar_selecciones_supabase(ruta_selecciones)
         if aviso:
             print(aviso, file=sys.stderr, flush=True)
 
@@ -1676,6 +1683,9 @@ def crear_servidor(ruta_db: Path, puerto: int, host: str = "127.0.0.1",
             self._responder(codigo, cuerpo, "application/json; charset=utf-8")
 
         def do_GET(self):
+            if persistencia_archivo:
+                with _seleccion_lock:
+                    cargar_selecciones(ruta_selecciones)
             url = urlparse(self.path)
             q = {k: v[0] for k, v in parse_qs(url.query).items()}
             if url.path in ("/", "/index.html"):
@@ -1765,9 +1775,10 @@ def crear_servidor(ruta_db: Path, puerto: int, host: str = "127.0.0.1",
                     metodo = q.get("metodo", "")
                     if metodo not in _LISTAS and metodo not in _LIBRES:
                         return self._json({"error": "Método desconocido"}, 404)
-                    # En la nube el estado solo persiste si está configurado Supabase.
                     return self._json({**loterias_disponibles(con, metodo), "editable": True,
-                                       "permanente": not publico or supabase_configurado()})
+                                       "permanente": (not publico
+                                                      or (usar_supabase and supabase_configurado())
+                                                      or persistencia_archivo)})
                 if url.path == "/api/compartir":
                     try:
                         fecha = date.fromisoformat(q.get("fecha", ""))
@@ -1827,14 +1838,14 @@ def crear_servidor(ruta_db: Path, puerto: int, host: str = "127.0.0.1",
                 try:
                     largo = int(self.headers.get("Content-Length", 0))
                     datos = json.loads(self.rfile.read(largo) or b"{}")
-                    # Al abrir la página, el navegador manda lo que recuerda con la hora en que se
-                    # cambió. Solo se aplica si es más nuevo que lo del servidor (la nube olvida al
-                    # reiniciarse); si el servidor tiene algo más nuevo (de otro dispositivo), gana el servidor.
+                    # El navegador manda lo que recuerda con la hora del cambio; la versión más nueva gana.
                     if "todas" in datos:
                         cambios = 0
                         sincronizar = False
                         ts = str(datos.get("actualizado") or "")
                         with _seleccion_lock:
+                            if persistencia_archivo:
+                                cargar_selecciones(ruta_selecciones)
                             if ts > _actualizado["v"]:
                                 for m, ns in dict(datos["todas"]).items():
                                     if (m not in _LISTAS and m not in _LIBRES) or (ns is not None and not ns):
@@ -1844,23 +1855,29 @@ def crear_servidor(ruta_db: Path, puerto: int, host: str = "127.0.0.1",
                                     if (por_defecto if ns is None else ns) != seleccion(m):
                                         aplicar_seleccion(m, ns)
                                         cambios += 1
-                                guardar_selecciones(actualizado=ts)
+                                guardar_selecciones(ruta_selecciones, actualizado=ts)
                                 sincronizar = True
                             estado = estado_selecciones()
-                        aviso = guardar_selecciones_supabase() if publico and sincronizar else None
+                        aviso = (guardar_selecciones_supabase()
+                                 if publico and usar_supabase and sincronizar else None)
                         return self._json({"ok": True, "cambios": cambios, "aviso": aviso, **estado})
                     metodo = datos["metodo"]
                     nombres = None if datos.get("restablecer") else [str(n) for n in datos["loterias"]]
                     if nombres is not None and not nombres:
                         return self._json({"error": "Escoge al menos una lotería"}, 400)
                     with _seleccion_lock:
+                        if persistencia_archivo:
+                            cargar_selecciones(ruta_selecciones)
                         aplicar_seleccion(metodo, nombres)
                         # la hora la pone el servidor, así todos los dispositivos usan el mismo reloj
-                        guardar_selecciones(actualizado=datetime.now(recolector.ZONA_RD).isoformat(timespec="seconds"))
+                        guardar_selecciones(
+                            ruta_selecciones,
+                            actualizado=datetime.now(recolector.ZONA_RD).isoformat(timespec="seconds"),
+                        )
                         estado = estado_selecciones()
                 except (KeyError, ValueError, TypeError) as e:
                     return self._json({"error": f"Datos no válidos: {e}"}, 400)
-                aviso = guardar_selecciones_supabase() if publico else None
+                aviso = guardar_selecciones_supabase() if publico and usar_supabase else None
                 return self._json({"ok": True, "elegidas": seleccion(metodo), "aviso": aviso, **estado})
             if urlparse(self.path).path != "/api/actualizar":
                 return self._json({"error": "No encontrado"}, 404)
@@ -1877,8 +1894,17 @@ def crear_servidor(ruta_db: Path, puerto: int, host: str = "127.0.0.1",
                 con.close()
                 _descargando.release()
 
+    return Manejador
+
+
+def crear_servidor(ruta_db: Path, puerto: int, host: str = "127.0.0.1",
+                   publico: bool = False, usar_supabase: bool = True,
+                   persistencia_archivo: bool = False,
+                   ruta_selecciones: Path = RUTA_SELECCIONES) -> ThreadingHTTPServer:
+    manejador = crear_manejador(ruta_db, publico, usar_supabase, persistencia_archivo,
+                                ruta_selecciones)
     # Por defecto solo accesible desde esta computadora; en la nube, host="0.0.0.0"
-    return _Servidor((host, puerto), Manejador)
+    return _Servidor((host, puerto), manejador)
 
 
 class _Servidor(ThreadingHTTPServer):

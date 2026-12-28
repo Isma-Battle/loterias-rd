@@ -458,6 +458,59 @@ class TestSelecciones(unittest.TestCase):
             web.aplicar_seleccion("vip", seleccion_anterior)
             web._actualizado["v"] = timestamp_anterior
 
+    def test_wsgi_guarda_y_recarga_selecciones_en_archivo(self):
+        import io
+        import json
+        import tempfile
+        from loterias import web
+        from loterias.wsgi import crear_aplicacion_wsgi
+
+        estado_anterior = web.estado_selecciones()
+        with tempfile.TemporaryDirectory() as temporal:
+            ruta_db = Path(temporal) / "loterias.db"
+            ruta_selecciones = Path(temporal) / "selecciones.json"
+            aplicacion = crear_aplicacion_wsgi(ruta_db, ruta_selecciones)
+
+            def solicitar(metodo, ruta, datos=None):
+                cuerpo = json.dumps(datos or {}).encode("utf-8")
+                path, _, query = ruta.partition("?")
+                environ = {
+                    "REQUEST_METHOD": metodo,
+                    "PATH_INFO": path,
+                    "QUERY_STRING": query,
+                    "CONTENT_LENGTH": str(len(cuerpo)),
+                    "CONTENT_TYPE": "application/json",
+                    "wsgi.input": io.BytesIO(cuerpo),
+                }
+                respuesta = {}
+                salida = b"".join(aplicacion(
+                    environ,
+                    lambda status, headers: respuesta.update(status=status, headers=headers),
+                ))
+                return respuesta, salida if ruta == "/" else json.loads(salida)
+
+            try:
+                respuesta, pagina = solicitar("GET", "/")
+                self.assertEqual(respuesta["status"], "200 OK")
+                self.assertIn(b"<!doctype html", pagina.lower())
+
+                respuesta, guardado = solicitar("POST", "/api/selecciones", {
+                    "metodo": "vip",
+                    "loterias": ["Gana Más", "Anguila 10:00 AM"],
+                })
+                self.assertEqual(respuesta["status"], "200 OK")
+                self.assertTrue(guardado["ok"])
+                self.assertTrue(ruta_selecciones.exists())
+
+                respuesta, recargado = solicitar("GET", "/api/selecciones?metodo=vip")
+                self.assertEqual(respuesta["status"], "200 OK")
+                self.assertEqual(recargado["elegidas"], ["Gana Más", "Anguila 10:00 AM"])
+                self.assertTrue(recargado["permanente"])
+            finally:
+                for metodo, nombres in estado_anterior["todas"].items():
+                    web.aplicar_seleccion(metodo, nombres)
+                web._actualizado["v"] = estado_anterior["actualizado"]
+
     def test_josefina_con_loteria_nueva(self):
         from loterias.reglas import josefina
         d = lambda i: date(2026, 1, i)  # noqa: E731

@@ -40,31 +40,53 @@ También puedes lanzarlos desde **Ejecutar y depurar** (Ctrl+Shift+D) en VS Code
 ¿Sin internet o quieres probar primero? `python main.py demo` crea datos al azar y luego
 `python main.py --demo probar`.
 
-## Guardar las loterías elegidas en Supabase
+## Alojamiento en un VPS Ubuntu con Caddy
 
-Supabase conserva las selecciones al reiniciar Render y las comparte entre dispositivos.
-Configúralo una sola vez:
+La aplicación tiene una entrada WSGI en `loterias/wsgi.py`. Gunicorn ejecuta la aplicación y
+Caddy recibe el tráfico HTTPS y lo reenvía a Gunicorn. Las selecciones se guardan en
+`datos/selecciones.json`; el historial está en `datos/loterias.db`. Ambos archivos quedan en el
+disco del VPS. No se necesita Supabase.
 
-1. Crea un proyecto en Supabase.
-2. En **SQL Editor**, ejecuta:
+1. En el DNS de tu dominio, apunta un registro `A` al IPv4 del VPS. Asegúrate de que los puertos
+   `80` y `443` estén permitidos en el firewall del proveedor y del VPS.
+2. Conéctate por SSH al VPS y clona el proyecto en tu directorio personal:
 
-   ```sql
-   create table public.loteria_estado (
-     id integer primary key check (id = 1),
-     data jsonb not null
-   );
-   alter table public.loteria_estado enable row level security;
+   ```bash
+   git clone https://github.com/Isma-Battle/loterias-rd.git
+   cd loterias-rd
+   python3 -m venv .venv
+   .venv/bin/pip install -r requirements-vps.txt
    ```
 
-3. En Supabase → **Project Settings → API Keys**, copia la **Project URL** y la **Secret API
-   key** (empieza con `sb_secret_`).
-4. En Render → servicio `loterias-rd` → **Environment**, configura `SUPABASE_URL` con la URL
-   del proyecto y `SUPABASE_SECRET_KEY` con la clave secreta.
-5. Guarda los cambios y espera a que Render reinicie el servicio. Al iniciar, importará el
-   estado local si la tabla aún está vacía; luego vuelve a guardar las selecciones desde la página.
+3. Instala Caddy siguiendo [sus instrucciones oficiales para Ubuntu](https://caddyserver.com/docs/install#debian-ubuntu-raspbian).
+4. Copia las plantillas y edítalas:
 
-La clave secreta debe estar solo en las variables privadas de Render. No la pongas en el
-código ni la compartas; la aplicación la envía como `apikey` únicamente desde el servidor.
+   ```bash
+   sudo cp deploy/loterias.service.example /etc/systemd/system/loterias.service
+   sudo cp deploy/loterias-update.service.example /etc/systemd/system/loterias-update.service
+   sudo cp deploy/loterias-update.timer.example /etc/systemd/system/loterias-update.timer
+   sudo cp deploy/Caddyfile.example /etc/caddy/Caddyfile
+   sudo nano /etc/systemd/system/loterias.service
+   sudo nano /etc/systemd/system/loterias-update.service
+   sudo nano /etc/caddy/Caddyfile
+   ```
+
+   En ambos archivos systemd, cambia `TU_USUARIO` por tu usuario Linux. En el Caddyfile, cambia
+   `TU_DOMINIO` por el dominio que apuntaste al VPS.
+5. Inicia los servicios:
+
+   ```bash
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now loterias
+   sudo systemctl enable --now loterias-update.timer
+   sudo systemctl reload caddy
+   ```
+
+   El timer ejecuta `python main.py actualizar` cada hora. Caddy obtiene y renueva HTTPS
+   automáticamente cuando el DNS y los puertos están bien configurados.
+6. Abre el dominio y comprueba que puedes cambiar una selección, reiniciar `loterias` y verla
+   todavía guardada. Comprueba también desde otro dispositivo. Mantén Render activo hasta pasar
+   esas pruebas; luego se puede retirar.
 
 ## Escribir tus reglas
 

@@ -1,0 +1,10 @@
+[Unit]
+Description=Update lottery results hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+Unit=loterias-update.service
+
+[Install]
+WantedBy=timers.target

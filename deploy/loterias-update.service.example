@@ -1,0 +1,12 @@
+[Unit]
+Description=Update Loterias RD draw results
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=TU_USUARIO
+WorkingDirectory=/home/TU_USUARIO/loterias-rd
+Environment=PYTHONUNBUFFERED=1
+Environment=TZ=America/Santo_Domingo
+ExecStart=/home/TU_USUARIO/loterias-rd/.venv/bin/python main.py actualizar
